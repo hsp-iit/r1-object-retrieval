@@ -1,0 +1,236 @@
+"""Common part of the yarpYolo modules: model loading, image ports, update loop and RPC commands.
+
+A task-specific module derives from YarpYoloBase and:
+- opens its extra ports in open_ports(), with open_port() so that they are closed on exit;
+- publishes the inference result and draws it on the image in process();
+- adds its RPC commands to COMMANDS: {name: (method name, help line)}. The commands of every class
+  in the hierarchy are merged, base class first, and a subclass can redefine a command of its base.
+"""
+
+import ctypes
+import time
+import numpy as np
+import cv2
+import yarp
+import torch
+from ultralytics import YOLO
+
+
+def as_numpy(img):
+    """Writable numpy view (height, width, 3) on the memory of a yarp.ImageRgb.
+
+    yarp.Image.setExternal() cannot be used to share memory with numpy: it crashes
+    with the YARP 4.0 Python bindings (they release the GIL before it calls the
+    Python buffer API).
+    """
+    h, w, row = img.height(), img.width(), img.getRowSize()
+    buf = (ctypes.c_uint8 * (row * h)).from_address(int(img.getRawImage()))
+    return np.ctypeslib.as_array(buf).reshape(h, row)[:, :w * 3].reshape(h, w, 3)
+
+
+def get(rf, key, default):
+    """Value of key in rf, of the type of default, or default if key is missing."""
+    if not rf.check(key):
+        return default
+    value = rf.find(key)
+    if isinstance(default, bool):
+        return value.asBool()
+    if isinstance(default, int):
+        return value.asInt32()
+    if isinstance(default, float):
+        return value.asFloat32()
+    # e.g. 'device 0' is an int, but is used as a string
+    return value.asString() if value.isString() else value.toString()
+
+
+def load_model(rf):
+    """Loads the model file <model>, found by the ResourceFinder in context <model_context>,
+    e.g. $YARP_DATA_HOME/contexts/yolo/yolo26l.pt (YARP_DATA_HOME default: ~/.local/share/yarp).
+
+    Returns (model, path), or (None, None) if the file is not found.
+    """
+    model_name = get(rf, 'model', 'yolo26l.pt')
+    model_context = get(rf, 'model_context', 'yolo')
+    model_rf = yarp.ResourceFinder()
+    model_rf.setDefaultContext(model_context)
+    model_rf.configure(['yarpYolo'])
+    model_path = model_rf.findFileByName(model_name)
+    if not model_path:
+        print('Model {:s} not found in context {:s}. Download it with:'.format(model_name, model_context))
+        print('  python3 -c "from ultralytics.utils.downloads import attempt_download_asset as d; '
+              'd(\'$HOME/.local/share/yarp/contexts/{:s}/{:s}\')"'.format(model_context, model_name))
+        return None, None
+    print('Loading model {:s}'.format(model_path))
+    return YOLO(model_path), model_path
+
+
+class YarpYoloBase(yarp.RFModule):
+
+    COMMANDS = {
+        'help':     ('cmd_help',     'help : get this list'),
+        'info':     ('cmd_info',     'info : task, model, device and number of classes'),
+        'labels':   ('cmd_labels',   'labels : the class names of the model'),
+        'set_conf': ('cmd_set_conf', 'set_conf <x> : set the minimum confidence (0 to 1)'),
+        'pause':    ('cmd_pause',    'pause : stop the inference, input images are forwarded unchanged'),
+        'resume':   ('cmd_resume',   'resume : restart the inference'),
+    }
+
+    def __init__(self, model, model_path):
+        yarp.RFModule.__init__(self)
+        self.model = model
+        self.model_path = model_path
+        self._ports = []
+        # name -> (method name, help line), from the base class to the most derived one
+        self._commands = {}
+        for klass in reversed(type(self).__mro__):
+            self._commands.update(klass.__dict__.get('COMMANDS', {}))
+
+    # ---------------------------------------------------------------- configuration
+
+    def configure(self, rf):
+        self.period = get(rf, 'period', 0.035)
+        self.image_w = get(rf, 'image_width', 640)
+        self.image_h = get(rf, 'image_height', 480)
+        self.min_conf = get(rf, 'min_confidence', 0.95)
+        # inference device: "cpu", or the CUDA device index (default: first GPU, if any)
+        self.device = get(rf, 'device', '0' if torch.cuda.is_available() else 'cpu')
+        print('Inference device: {:s}'.format(self.device))
+        # prefix of the default port names
+        self.name = get(rf, 'name', '/yarpYolo')
+        self.paused = False
+
+        # Class names of the model, e.g. COCO for the pretrained detection models
+        self.labels = dict(self.model.names or {})                # class index -> name
+        self.label_inv = {v: k for k, v in self.labels.items()}   # name -> class index
+
+        # Number of processed frames: lets a command wait for the next result (see wait_next_frame)
+        self._frame_count = 0
+
+        # Preparing images
+        self._in_buf_image = yarp.ImageRgb()
+        self._in_buf_image.resize(self.image_w, self.image_h)
+        self._out_buf_image = yarp.ImageRgb()
+        self._out_buf_image.resize(self.image_w, self.image_h)
+        self._out_buf_array = as_numpy(self._out_buf_image)
+
+        try:
+            self._input_image_port = self.open_port(yarp.BufferedPortImageRgb(), rf, 'input_image_port', '/image:i')
+            self._output_image_port = self.open_port(yarp.Port(), rf, 'output_image_port', '/image:o')
+            if not self.open_ports(rf):
+                return False
+            # last: no command is received before the module is configured
+            self.cmd_port = self.open_port(yarp.Port(), rf, 'command_port', '/command/rpc')
+        except RuntimeError as e:
+            print(e)
+            return False
+        self.attach(self.cmd_port)
+        return True
+
+    def open_port(self, port, rf, key, suffix):
+        """Opens port with the name given by key, default <name><suffix>, and closes it on exit."""
+        port_name = get(rf, key, self.name + suffix)
+        if not port.open(port_name):
+            raise RuntimeError('Cannot open port {:s}'.format(port_name))
+        print('{:s} opened'.format(port_name))
+        self._ports.append(port)
+        return port
+
+    def open_ports(self, rf):
+        """Hook: opens the task-specific ports and reads the task-specific parameters."""
+        return True
+
+    def interruptModule(self):
+        print('Interrupt function')
+        # configure() may have failed before opening all the ports
+        for port in self._ports:
+            port.close()
+        return True
+
+    def getPeriod(self):
+        return self.period
+
+    # ---------------------------------------------------------------- update loop
+
+    def predict_kwargs(self):
+        """Hook: arguments of model.predict()."""
+        return dict(conf=self.min_conf, device=self.device, verbose=False)
+
+    def process(self, result, frame):
+        """Hook: publishes result (an ultralytics Results) and returns the image to stream,
+        an RGB numpy array of the size of frame (frame itself can be modified)."""
+        raise NotImplementedError
+
+    def updateModule(self):
+        received_image = self._input_image_port.read()
+        if received_image is None:  # port closed
+            return False
+        self._in_buf_image.copy(received_image)
+        frame = as_numpy(self._in_buf_image)
+        if self.paused:
+            self._out_buf_array[:, :] = frame
+        else:
+            # numpy images are expected in BGR order by ultralytics, while YARP images are RGB
+            img = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+            result = self.model.predict(img, **self.predict_kwargs())[0]
+            self._out_buf_array[:, :] = self.process(result, frame)
+            self._frame_count += 1
+        self._output_image_port.write(self._out_buf_image)
+        return True
+
+    # ---------------------------------------------------------------- RPC
+
+    def wait_next_frame(self, timeout):
+        """Waits until a frame received after the call is processed. Returns False on timeout.
+
+        Polling with sleep lets the main thread run: a blocking read here would keep the GIL
+        (YARP 4.0 Python bindings) and prevent the main thread from processing the frame.
+        """
+        frame_count = self._frame_count
+        start = time.time()
+        while self._frame_count == frame_count and time.time() - start < timeout:
+            time.sleep(0.01)
+        if self._frame_count == frame_count:
+            print('No image processed in {:.1f} s'.format(timeout))
+            return False
+        return True
+
+    def respond(self, command, reply):
+        name = command.get(0).asString()
+        if name in self._commands:
+            print('Command \'{:s}\' received'.format(name))
+            getattr(self, self._commands[name][0])(command, reply)
+        else:
+            print('Command {:s} not recognized'.format(name) + '. Type \'help\'')
+            reply.addString('Command {:s} not recognized'.format(name) + '. Type \'help\'')
+        if reply.size() == 0:
+            reply.addVocab32('ack')
+        return True
+
+    def cmd_help(self, command, reply):
+        reply.addVocab32('many')
+        for _, help_line in self._commands.values():
+            reply.addString(help_line)
+
+    def cmd_info(self, command, reply):
+        reply.addString('task: ' + str(self.model.task))
+        reply.addString('model: ' + self.model_path)
+        reply.addString('device: ' + self.device)
+        reply.addString('classes: ' + str(len(self.labels)))
+
+    def cmd_labels(self, command, reply):
+        for i in sorted(self.labels):
+            reply.addString(self.labels[i])
+
+    def cmd_set_conf(self, command, reply):
+        value = command.get(1)
+        if command.size() < 2 or not (value.isFloat64() or value.isInt32()) or not 0 <= value.asFloat64() <= 1:
+            reply.addString('usage: set_conf <x>, with 0 <= x <= 1')
+            return
+        self.min_conf = value.asFloat64()
+        reply.addString('min_confidence: ' + str(self.min_conf))
+
+    def cmd_pause(self, command, reply):
+        self.paused = True
+
+    def cmd_resume(self, command, reply):
+        self.paused = False

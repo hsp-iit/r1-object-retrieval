@@ -44,6 +44,8 @@ parameter: the labels accepted by the commands below are the class names of the 
 | `where_timeout`    | `5.0`                       | seconds the `where` command waits for a new image |
 | `image_width`, `image_height` | `640`, `480`     | size of the input images |
 | `period`           | `0.035`                     | module period [s] |
+| `task`             | the task of the model       | if set, the module refuses to start if the model is for another task |
+| `name`             | `/yarpYolo`                 | prefix of the default port names |
 | `command_port`, `input_image_port`, `output_image_port`, `where_coord_port` | see below | port names |
 
 ## Usage
@@ -54,7 +56,25 @@ When running the Python script, four ports will be created:
 - the output bottle port, where some information of all the objects detected are streamed (default `/yarpYolo/where_coords:o`),
   as a list of `(<label> <confidence> <center x> <center y>)`, or `nothing`
 
-The commands which can be sent to the RPC port are:
+The commands which can be sent to the RPC port are (`help` lists them):
+- `help`: the list of the commands
+- `info`: task, model file, device and number of classes
+- `labels`: the class names of the model
+- `set_conf <x>`: sets the minimum confidence (0 to 1)
+- `pause`: stops the inference; the input images are forwarded unchanged to the output image port
+- `resume`: restarts the inference
 - `detect`: restore the default situation, detecting all the objects in the input image
 - `label <something>`: highlights all the occurrencies of "something" in the input image
 - `where <something>`: returns if "something" is found in the next processed image
+
+## Code structure
+`yarpYolo.py` loads the model and runs the module class of its task (`model.task`), from the
+[yarpyolo](yarpyolo) package:
+- [base.py](yarpyolo/base.py): `YarpYoloBase`, common to all the tasks: parameters, model loading, image ports,
+  update loop and the common commands;
+- [detect.py](yarpyolo/detect.py): `YarpYoloDetect`, object detection (`where_coords:o` port, `detect`, `label`
+  and `where` commands).
+
+A task module derives from `YarpYoloBase` (or from another task module), opens its ports in `open_ports()`,
+publishes the inference result and draws it in `process()`, and adds its RPC commands to `COMMANDS`;
+it is then registered in `MODULES` in [yarpyolo/\_\_init\_\_.py](yarpyolo/__init__.py).
