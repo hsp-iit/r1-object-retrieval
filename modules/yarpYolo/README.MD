@@ -49,6 +49,7 @@ with port names that do not clash with the ones of the detection module.
 | `device`           | `0` if a GPU is available, else `cpu` | inference device (`cpu` or CUDA device index) |
 | `min_confidence`   | `0.95`                      | detections below this confidence are discarded |
 | `imgsz`            | `0`                         | inference image size; `0`: the one stored in the model (or 640) |
+| `half`             | `false`                     | half precision (FP16) inference: less GPU memory and faster on recent GPUs; ignored on the CPU |
 | `where_timeout`    | `5.0`                       | seconds the `where` (and `is`) command waits for a new image |
 | `image_width`, `image_height` | `640`, `480`     | size of the input images |
 | `period`           | `0.035`                     | module period [s] |

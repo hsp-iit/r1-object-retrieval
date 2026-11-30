@@ -48,7 +48,8 @@ def get(rf, key, default):
         return default
     value = rf.find(key)
     if isinstance(default, bool):
-        return value.asBool()
+        # a bare flag (e.g. '--half') has no value: true
+        return value.isNull() or value.asBool()
     if isinstance(default, int):
         return value.asInt32()
     if isinstance(default, float):
@@ -111,6 +112,11 @@ class YarpYoloBase(yarp.RFModule):
         # inference device: "cpu", or the CUDA device index (default: first GPU, if any)
         self.device = get(rf, 'device', '0' if torch.cuda.is_available() else 'cpu')
         print('Inference device: {:s}'.format(self.device))
+        # half precision (FP16) inference: less GPU memory, faster on recent GPUs; not used on the CPU
+        self.half = get(rf, 'half', False)
+        if self.half and self.device == 'cpu':
+            print('half ignored: inference on the CPU')
+            self.half = False
         # prefix of the default port names
         self.name = get(rf, 'name', '/yarpYolo')
         self.paused = False
@@ -172,6 +178,8 @@ class YarpYoloBase(yarp.RFModule):
         kwargs = dict(conf=self.min_conf, device=self.device, verbose=False)
         if self.imgsz > 0:
             kwargs['imgsz'] = self.imgsz
+        if self.half:
+            kwargs['half'] = True
         return kwargs
 
     def process(self, result, frame):
@@ -233,7 +241,7 @@ class YarpYoloBase(yarp.RFModule):
     def cmd_info(self, command, reply):
         reply.addString('task: ' + str(self.model.task))
         reply.addString('model: ' + self.model_path)
-        reply.addString('device: ' + self.device)
+        reply.addString('device: ' + self.device + (' (half precision)' if self.half else ''))
         reply.addString('classes: ' + str(len(self.labels)))
 
     def cmd_labels(self, command, reply):
