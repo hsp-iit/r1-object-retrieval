@@ -1,0 +1,223 @@
+<application>
+   <name>yarpYolo_webcam</name>
+   <description>Test of the yarpYolo tasks on the images of a USB webcam</description>
+
+   <!--
+      Start the webcam, then the yarpYolo modules to test with their viewer, and connect.
+      All the modules can run at the same time, but each one loads its model on the GPU (or CPU).
+
+      The models are found in ~/.local/share/yarp/contexts/yolo (see modules/yarpYolo/README.MD):
+      yolo26l.pt, yolo26l-seg.pt, yolo26l-pose.pt, yolo26l-obb.pt, yolo26l-cls.pt, yolo26l-sem-ade20k.pt,
+      yolo26l-depth.pt. The python3 modules run in the environment of yarpmanager: start it from the
+      activated conda environment, if yarpYolo uses one.
+
+      RPC commands (help lists them), e.g.:
+         yarp rpc /yarpYolo/command/rpc        detect:   where cup
+         yarp rpc /yarpYoloSeg/command/rpc     segment:  mask_mode class
+         yarp rpc /yarpYoloPose/command/rpc    pose:     where person
+         yarp rpc /yarpYoloObb/command/rpc     obb:      label <class>
+         yarp rpc /yarpYoloCls/command/rpc     classify: top 3, is <class>
+         yarp rpc /yarpYoloSem/command/rpc     semantic: where person, classes_present
+         yarp rpc /yarpYoloDepth/command/rpc   depth:    depth_at 320 240 5, colormap inferno, range 0.3 4
+   -->
+
+   <!--  WEBCAM  -->
+   <!-- usbCamera (V4L2): -\-d is the video device of the webcam (ls -l /dev/v4l/by-id lists them by name);
+        pixelType 6449010 is VOCAB_PIXEL_RGB. 640x480: the image size of the yarpYolo configuration files -->
+   <module>
+      <name>yarpdev</name>
+      <parameters>--device deviceBundler --wrapper_device frameGrabber_nws_yarp --attached_device usbCamera --d /dev/video4 --width 640 --height 480 --framerate 30 --pixelType 6449010 --name /webcam</parameters>
+      <node>localhost</node>
+   </module>
+
+   <!--  YARP YOLO, one module for each task  -->
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_R1.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_segment.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_pose.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_obb.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_classify.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_semantic.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_depth.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>localhost</node>
+   </module>
+
+   <!--  VIEWERS  -->
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/webcam:i --title webcam</parameters>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloDetect:i --title detect</parameters>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloSeg:i --title segment</parameters>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloPose:i --title pose</parameters>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloObb:i --title obb</parameters>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloCls:i --title classify</parameters>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloSem:i --title semantic</parameters>
+      <node>localhost</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloDepth:i --title depth</parameters>
+      <node>localhost</node>
+   </module>
+
+   <!--  CONNECTIONS  -->
+   <connection>
+      <from>/webcam</from>
+      <to>/view/webcam:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- detect -->
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpYolo/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYolo/image:o</from>
+      <to>/view/yoloDetect:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- segment -->
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpYoloSeg/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloSeg/image:o</from>
+      <to>/view/yoloSeg:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- pose -->
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpYoloPose/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloPose/image:o</from>
+      <to>/view/yoloPose:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- obb -->
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpYoloObb/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloObb/image:o</from>
+      <to>/view/yoloObb:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- classify -->
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpYoloCls/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloCls/image:o</from>
+      <to>/view/yoloCls:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- semantic -->
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpYoloSem/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloSem/image:o</from>
+      <to>/view/yoloSem:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- depth -->
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpYoloDepth/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloDepth/image:o</from>
+      <to>/view/yoloDepth:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+</application>
