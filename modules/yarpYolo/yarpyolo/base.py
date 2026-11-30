@@ -16,8 +16,10 @@ import torch
 from ultralytics import YOLO
 
 
-def as_numpy(img):
-    """Writable numpy view (height, width, 3) on the memory of a yarp.ImageRgb.
+def as_numpy(img, channels=3, dtype=np.uint8):
+    """Writable numpy view on the memory of a yarp image: (height, width, channels),
+    or (height, width) if channels is 1. Default: yarp.ImageRgb; e.g. yarp.ImageMono is
+    (1, np.uint8), yarp.ImageInt (1, np.int32), yarp.ImageFloat (1, np.float32).
 
     yarp.Image.setExternal() cannot be used to share memory with numpy: it crashes
     with the YARP 4.0 Python bindings (they release the GIL before it calls the
@@ -25,7 +27,19 @@ def as_numpy(img):
     """
     h, w, row = img.height(), img.width(), img.getRowSize()
     buf = (ctypes.c_uint8 * (row * h)).from_address(int(img.getRawImage()))
-    return np.ctypeslib.as_array(buf).reshape(h, row)[:, :w * 3].reshape(h, w, 3)
+    rows = np.ctypeslib.as_array(buf).reshape(h, row)[:, :w * channels * np.dtype(dtype).itemsize].view(dtype)
+    return rows.reshape(h, w, channels) if channels > 1 else rows
+
+
+def draw_text(img, lines, origin=(5, 5), color=(255, 255, 255), background=(0, 0, 0)):
+    """Draws lines of text on img, one below the other, starting from origin (top-left corner)."""
+    font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1
+    x, y = origin
+    for line in lines:
+        (tw, th), baseline = cv2.getTextSize(line, font, scale, thickness)
+        cv2.rectangle(img, (x, y), (x + tw + 4, y + th + baseline + 4), background, -1)
+        cv2.putText(img, line, (x + 2, y + th + 2), font, scale, color, thickness, cv2.LINE_AA)
+        y += th + baseline + 4
 
 
 def get(rf, key, default):

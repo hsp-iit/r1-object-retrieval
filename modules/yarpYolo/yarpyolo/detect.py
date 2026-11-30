@@ -1,4 +1,9 @@
-"""Object detection: boxes and labels of the objects in the image."""
+"""Object detection: boxes and labels of the objects in the image.
+
+The modules of the other tasks whose models detect objects (segmentation, pose, oriented boxes) derive
+from YarpYoloDetect: they keep its port and commands, and redefine detections(), center() and draw()
+if their objects are not axis-aligned boxes.
+"""
 
 import yarp
 from ultralytics.utils.plotting import Annotator, colors
@@ -27,32 +32,52 @@ class YarpYoloDetect(YarpYoloBase):
         self.label_num = self.ALL
         return True
 
-    def process(self, result, frame):
-        boxes = result.boxes
+    # ---------------------------------------------------------------- detections
 
+    def detections(self, result):
+        """List of (class index, confidence, shape) of the objects detected: here shape is the box (x1, y1, x2, y2)."""
+        boxes = result.boxes
+        if boxes is None:
+            return []
+        return list(zip(boxes.cls.int().tolist(), boxes.conf.tolist(), boxes.xyxy.tolist()))
+
+    def center(self, shape):
+        """Center (x, y) of shape, in pixels."""
+        x1, y1, x2, y2 = shape
+        return (x1 + x2) / 2, (y1 + y2) / 2
+
+    def draw(self, annotator, shape, text, color):
+        annotator.box_label(shape, text, color)
+
+    def process(self, result, frame):
         annotator = Annotator(frame)
         bout = self.output_coords_port.prepare()
         bout.clear()
-        for (x1, y1, x2, y2), conf, cls in zip(boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.cls.int().tolist()):
+        detected = set()
+        for cls, conf, shape in self.detections(result):
             label = self.labels[cls]
-            annotator.box_label((x1, y1, x2, y2), '{:s} {:.1f}%'.format(label, 100 * conf), self.box_color(cls))
+            self.draw(annotator, shape, '{:s} {:.1f}%'.format(label, 100 * conf), self.color(cls))
 
+            cx, cy = self.center(shape)
             b = bout.addList()
             b.addString(label)
             b.addFloat32(conf)
-            b.addFloat32((x1 + x2) / 2)
-            b.addFloat32((y1 + y2) / 2)
-        if len(boxes) == 0:
+            b.addFloat32(cx)
+            b.addFloat32(cy)
+            detected.add(label)
+        if bout.size() == 0:
             bout.addString('nothing')
-        self._detected = {bout.get(i).asList().get(0).asString() for i in range(bout.size()) if bout.get(i).isList()}
+        self._detected = detected
         self.output_coords_port.write()
         return annotator.result()
 
-    def box_color(self, cls):
-        """Color of the box of class cls: grey if another label is highlighted."""
+    def color(self, cls):
+        """Drawing color of class cls: grey if another label is highlighted."""
         if self.label_num != self.ALL and cls != self.label_num:
             return (211, 211, 211)  # light grey
         return colors(cls)          # RGB, like the frame
+
+    # ---------------------------------------------------------------- RPC
 
     def cmd_detect(self, command, reply):
         self.label_num = self.ALL

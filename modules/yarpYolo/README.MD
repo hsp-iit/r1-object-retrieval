@@ -1,6 +1,8 @@
 # YARP YOLO
 
-Object detection on a YARP image stream with [Ultralytics YOLO](https://docs.ultralytics.com).
+[Ultralytics YOLO](https://docs.ultralytics.com) models on a YARP image stream: object detection, instance
+segmentation, pose estimation, oriented bounding boxes and image classification. The task is the one of the
+model: each task has its own output ports and RPC commands (see [Tasks](#tasks)).
 
 ## Requirements
 - [ultralytics](https://github.com/ultralytics/ultralytics) 8.4 (it brings PyTorch, OpenCV and numpy)
@@ -31,8 +33,11 @@ To download the default model there:
 mkdir -p ~/.local/share/yarp/contexts/yolo
 python3 -c "from ultralytics.utils.downloads import attempt_download_asset as d; d('$HOME/.local/share/yarp/contexts/yolo/yolo26l.pt')"
 ```
-Any other Ultralytics detection model (e.g. `yolo26s.pt`, or a custom trained one) can be used with the `model`
-parameter: the labels accepted by the commands below are the class names of the model.
+Any other Ultralytics model (e.g. `yolo26s.pt`, `yolo26l-seg.pt`, `yolo26l-pose.pt`, `yolo26l-obb.pt`,
+`yolo26l-cls.pt`, or a custom trained one) can be used with the `model` parameter, downloaded in the same way:
+the labels accepted by the commands below are the class names of the model.
+[app/yarpYolo/conf](../../app/yarpYolo/conf) has a configuration file for each task (`yarpYolo_<task>.ini`),
+with port names that do not clash with the ones of the detection module.
 
 ## Parameters
 | Parameter          | Default                     | Description |
@@ -41,39 +46,79 @@ parameter: the labels accepted by the commands below are the class names of the 
 | `model_context`    | `yolo`                      | ResourceFinder context where the model is searched |
 | `device`           | `0` if a GPU is available, else `cpu` | inference device (`cpu` or CUDA device index) |
 | `min_confidence`   | `0.95`                      | detections below this confidence are discarded |
-| `where_timeout`    | `5.0`                       | seconds the `where` command waits for a new image |
+| `where_timeout`    | `5.0`                       | seconds the `where` (and `is`) command waits for a new image |
 | `image_width`, `image_height` | `640`, `480`     | size of the input images |
 | `period`           | `0.035`                     | module period [s] |
 | `task`             | the task of the model       | if set, the module refuses to start if the model is for another task |
 | `name`             | `/yarpYolo`                 | prefix of the default port names |
-| `command_port`, `input_image_port`, `output_image_port`, `where_coord_port` | see below | port names |
+| `command_port`, `input_image_port`, `output_image_port` | see below | port names; each task has also its own ports |
+
+Task-specific parameters are listed in [Tasks](#tasks).
 
 ## Usage
-When running the Python script, four ports will be created:
+Every task module has these ports:
 - the input image port (default `/yarpYolo/image:i`)
 - the input command RPC port (default `/yarpYolo/command/rpc`)
 - the output image port, where the result of the inference is plotted (default `/yarpYolo/image:o`)
-- the output bottle port, where some information of all the objects detected are streamed (default `/yarpYolo/where_coords:o`),
-  as a list of `(<label> <confidence> <center x> <center y>)`, or `nothing`
 
-The commands which can be sent to the RPC port are (`help` lists them):
+and these RPC commands (`help` lists all the commands of the running module):
 - `help`: the list of the commands
 - `info`: task, model file, device and number of classes
 - `labels`: the class names of the model
 - `set_conf <x>`: sets the minimum confidence (0 to 1)
 - `pause`: stops the inference; the input images are forwarded unchanged to the output image port
 - `resume`: restarts the inference
-- `detect`: restore the default situation, detecting all the objects in the input image
-- `label <something>`: highlights all the occurrencies of "something" in the input image
-- `where <something>`: returns if "something" is found in the next processed image
+
+## Tasks
+Port names below use the default prefix `/yarpYolo` (parameter `name`).
+
+### Detection (`detect`, e.g. `yolo26l.pt`)
+- port `/yarpYolo/where_coords:o` (parameter `where_coord_port`): the objects detected,
+  as a list of `(<label> <confidence> <center x> <center y>)`, or `nothing`
+- commands:
+  - `detect`: restore the default situation, detecting all the objects in the input image
+  - `label <something>`: highlights all the occurrencies of "something" in the input image
+  - `where <something>`: returns if "something" is found in the next processed image
+
+### Instance segmentation (`segment`, e.g. `yolo26l-seg.pt`)
+Everything of the detection, plus:
+- port `/yarpYolo/mask:o` (parameter `mask_port`): `ImageMono` of the size of the input image, 0 on the background.
+  With `mask_mode instance` (default), the pixels of an object are its index + 1 in `where_coords:o`; with
+  `mask_mode class`, its class index + 1. Values over 255 are saturated. Where objects overlap, the later one wins.
+- parameters: `mask_mode` (`instance`), `mask_alpha` (`0.5`, opacity of the masks on the output image)
+- commands: `mask_mode instance|class`
+
+### Pose estimation (`pose`, e.g. `yolo26l-pose.pt`)
+Everything of the detection, plus:
+- port `/yarpYolo/keypoints:o` (parameter `keypoints_port`): for each object (person), in the order of
+  `where_coords:o`, `(<label> <confidence> (<x> <y> <c>) ...)`, with a `(x y c)` for each keypoint (the 17 COCO ones
+  for the pretrained models): `c` is its confidence (1 if the model does not predict it), `(0 0)` a keypoint
+  outside the image; or `nothing`
+- parameters: `keypoint_confidence` (`0.5`): keypoints with a lower confidence are not drawn (they are streamed anyway)
+
+### Oriented bounding boxes (`obb`, e.g. `yolo26l-obb.pt`)
+Everything of the detection (`where_coords:o` has the center of the rotated boxes), plus:
+- port `/yarpYolo/obb:o` (parameter `obb_port`): the objects as a list of
+  `(<label> <confidence> <center x> <center y> <width> <height> <angle>)`, angle in radians, or `nothing`
+
+### Classification (`classify`, e.g. `yolo26l-cls.pt`)
+- port `/yarpYolo/classes:o` (parameter `classes_port`): the `top_k` most likely classes of the image, as a list of
+  `(<label> <probability>)`, most likely first
+- parameters: `top_k` (`5`)
+- commands:
+  - `top <k>`: number of classes streamed and drawn
+  - `is <something>`: returns if "something" is among the `top_k` most likely classes of the next processed image,
+    with probability >= `min_confidence`
 
 ## Code structure
 `yarpYolo.py` loads the model and runs the module class of its task (`model.task`), from the
 [yarpyolo](yarpyolo) package:
 - [base.py](yarpyolo/base.py): `YarpYoloBase`, common to all the tasks: parameters, model loading, image ports,
   update loop and the common commands;
-- [detect.py](yarpyolo/detect.py): `YarpYoloDetect`, object detection (`where_coords:o` port, `detect`, `label`
-  and `where` commands).
+- [detect.py](yarpyolo/detect.py): `YarpYoloDetect`, object detection;
+- [segment.py](yarpyolo/segment.py), [pose.py](yarpyolo/pose.py), [obb.py](yarpyolo/obb.py): derived from
+  `YarpYoloDetect`, so that their modules keep the detection port and commands;
+- [classify.py](yarpyolo/classify.py): `YarpYoloClassify`.
 
 A task module derives from `YarpYoloBase` (or from another task module), opens its ports in `open_ports()`,
 publishes the inference result and draws it in `process()`, and adds its RPC commands to `COMMANDS`;
