@@ -2,27 +2,19 @@
 # Authors: Raffaele Colombo
 # CopyPolicy: Released under the terms of the GNU GPL v2.0.
 
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.22)
 project(R1_OBJECT_RETRIEVAL LANGUAGES CXX C VERSION 1.0.0)
 
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_CXX_STANDARD 11)
-set(CMAKE_CXX_STANDARD_REQUIRED 11)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
 
 find_package(YCM)
-find_package(YARP 3.7 REQUIRED COMPONENTS os sig dev math idl_tools)
-
-find_package(ICUB REQUIRED)
-list(APPEND CMAKE_MODULE_PATH ${ICUB_MODULE_PATH})
-
-find_package(IPOPT)
-if(NOT IPOPT_FOUND)
-    message(WARNING "IPOPT library was not found, some kinematics module will not be available.")
-endif()
+find_package(YARP 4.0 REQUIRED COMPONENTS os sig dev math idl_tools)
 
 include(GNUInstallDirs)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/${CMAKE_INSTALL_BINDIR}")
