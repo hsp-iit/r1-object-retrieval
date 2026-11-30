@@ -7,8 +7,8 @@
       All the modules can run at the same time, but each one loads its model on the GPU (or CPU).
 
       The models are found in ~/.local/share/yarp/contexts/yolo (see modules/yarpYolo/README.MD):
-      yolo26l.pt, yolo26l-seg.pt, yolo26l-pose.pt, yolo26l-obb.pt, yolo26l-cls.pt, yolo26l-sem-ade20k.pt,
-      yolo26l-depth.pt. Nodes: the python3 modules run on console-yolo, a yarprun started from the
+      yolo26m.pt, yolo26m-seg.pt, yolo26m-pose.pt, yolo26m-obb.pt, yolo26m-cls.pt, yolo26m-sem.pt,
+      yolo26m-depth.pt (the models of the yarpYolo_<task>.ini files). Nodes: the python3 modules run on console-yolo, a yarprun started from the
       activated Python environment of yarpYolo (yarprun -\-server /console-yolo); everything else on console.
 
       RPC commands (help lists them), e.g.:
