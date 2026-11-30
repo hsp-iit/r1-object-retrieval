@@ -106,6 +106,8 @@ class YarpYoloBase(yarp.RFModule):
         self.image_w = get(rf, 'image_width', 640)
         self.image_h = get(rf, 'image_height', 480)
         self.min_conf = get(rf, 'min_confidence', 0.95)
+        # inference image size; 0: the one stored in the model (or 640)
+        self.imgsz = get(rf, 'imgsz', 0)
         # inference device: "cpu", or the CUDA device index (default: first GPU, if any)
         self.device = get(rf, 'device', '0' if torch.cuda.is_available() else 'cpu')
         print('Inference device: {:s}'.format(self.device))
@@ -167,7 +169,10 @@ class YarpYoloBase(yarp.RFModule):
 
     def predict_kwargs(self):
         """Hook: arguments of model.predict()."""
-        return dict(conf=self.min_conf, device=self.device, verbose=False)
+        kwargs = dict(conf=self.min_conf, device=self.device, verbose=False)
+        if self.imgsz > 0:
+            kwargs['imgsz'] = self.imgsz
+        return kwargs
 
     def process(self, result, frame):
         """Hook: publishes result (an ultralytics Results) and returns the image to stream,

@@ -1,11 +1,13 @@
 # YARP YOLO
 
 [Ultralytics YOLO](https://docs.ultralytics.com) models on a YARP image stream: object detection, instance
-segmentation, pose estimation, oriented bounding boxes and image classification. The task is the one of the
+segmentation, semantic segmentation, monocular depth estimation, pose estimation, oriented bounding boxes and
+image classification. The task is the one of the
 model: each task has its own output ports and RPC commands (see [Tasks](#tasks)).
 
 ## Requirements
-- [ultralytics](https://github.com/ultralytics/ultralytics) 8.4 (it brings PyTorch, OpenCV and numpy)
+- [ultralytics](https://github.com/ultralytics/ultralytics) 8.4, at least 8.4.104 (the first version with the depth
+  task; semantic segmentation came in 8.4.52). It brings PyTorch, OpenCV and numpy
 - the Python bindings of YARP 4.0
 
 [environment.yml](environment.yml) creates a conda environment with them, except the YARP bindings
@@ -34,7 +36,7 @@ mkdir -p ~/.local/share/yarp/contexts/yolo
 python3 -c "from ultralytics.utils.downloads import attempt_download_asset as d; d('$HOME/.local/share/yarp/contexts/yolo/yolo26l.pt')"
 ```
 Any other Ultralytics model (e.g. `yolo26s.pt`, `yolo26l-seg.pt`, `yolo26l-pose.pt`, `yolo26l-obb.pt`,
-`yolo26l-cls.pt`, or a custom trained one) can be used with the `model` parameter, downloaded in the same way:
+`yolo26l-cls.pt`, `yolo26l-sem-ade20k.pt`, `yolo26l-depth.pt`, or a custom trained one) can be used with the `model` parameter, downloaded in the same way:
 the labels accepted by the commands below are the class names of the model.
 [app/yarpYolo/conf](../../app/yarpYolo/conf) has a configuration file for each task (`yarpYolo_<task>.ini`),
 with port names that do not clash with the ones of the detection module.
@@ -46,6 +48,7 @@ with port names that do not clash with the ones of the detection module.
 | `model_context`    | `yolo`                      | ResourceFinder context where the model is searched |
 | `device`           | `0` if a GPU is available, else `cpu` | inference device (`cpu` or CUDA device index) |
 | `min_confidence`   | `0.95`                      | detections below this confidence are discarded |
+| `imgsz`            | `0`                         | inference image size; `0`: the one stored in the model (or 640) |
 | `where_timeout`    | `5.0`                       | seconds the `where` (and `is`) command waits for a new image |
 | `image_width`, `image_height` | `640`, `480`     | size of the input images |
 | `period`           | `0.035`                     | module period [s] |
@@ -101,6 +104,31 @@ Everything of the detection (`where_coords:o` has the center of the rotated boxe
 - port `/yarpYolo/obb:o` (parameter `obb_port`): the objects as a list of
   `(<label> <confidence> <center x> <center y> <width> <height> <angle>)`, angle in radians, or `nothing`
 
+### Semantic segmentation (`semantic`, e.g. `yolo26l-sem-ade20k.pt`, `yolo26l-sem.pt`)
+The ADE20K models (150 classes) are for generic scenes, also indoors; the Cityscapes ones (19 classes) for streets,
+and are trained at `imgsz 1024`.
+- port `/yarpYolo/semantic:o` (parameter `semantic_port`): image of the size of the input image with the class index
+  of each pixel, 255 for the pixels without a class: `ImageMono` if the model has less than 255 classes, else `ImageInt`
+- parameters: `mask_alpha` (`0.5`, opacity of the class colors on the output image), `min_pixel_share` (`0.001`):
+  the classes covering less than this share of the image are ignored by the commands and the legend
+- commands:
+  - `where <something>`: returns if "something" is found in the next processed image: `<something> found <share>
+    <x> <y>`, with the share of the pixels of the class and their centroid, or `not found`
+  - `classes_present`: the classes in the last processed image, as a list of `(<label> <share>)`, or `nothing`
+
+### Depth estimation (`depth`, e.g. `yolo26l-depth.pt`)
+The released models are trained at `imgsz 768`, and predict the metric depth.
+- port `/yarpYolo/depth:o` (parameter `depth_port`): `ImageFloat` of the size of the input image, with the depth of each
+  pixel in meters
+- the output image port streams the colored depth (or the input image blended with it, see `depth_alpha`)
+- parameters: `colormap` (`jet`, `inferno` or `spectral`), `depth_mode` (`disparity`: colors linear in 1/depth,
+  or `metric`), `depth_range` (`(<near> <far>)` in meters, default: from each image), `depth_alpha` (`1.0`)
+- commands:
+  - `depth_at <u> <v> [<r>]`: depth of pixel (u, v) of the last processed image in meters; with `r`, median of the
+    valid pixels within `r` pixels; `invalid` if there are none
+  - `colormap jet|inferno|spectral`
+  - `range <near> <far>`, `range auto`: depth range of the colormap
+
 ### Classification (`classify`, e.g. `yolo26l-cls.pt`)
 - port `/yarpYolo/classes:o` (parameter `classes_port`): the `top_k` most likely classes of the image, as a list of
   `(<label> <probability>)`, most likely first
@@ -118,7 +146,8 @@ Everything of the detection (`where_coords:o` has the center of the rotated boxe
 - [detect.py](yarpyolo/detect.py): `YarpYoloDetect`, object detection;
 - [segment.py](yarpyolo/segment.py), [pose.py](yarpyolo/pose.py), [obb.py](yarpyolo/obb.py): derived from
   `YarpYoloDetect`, so that their modules keep the detection port and commands;
-- [classify.py](yarpyolo/classify.py): `YarpYoloClassify`.
+- [classify.py](yarpyolo/classify.py), [semantic.py](yarpyolo/semantic.py), [depth.py](yarpyolo/depth.py):
+  `YarpYoloClassify`, `YarpYoloSemantic`, `YarpYoloDepth`.
 
 A task module derives from `YarpYoloBase` (or from another task module), opens its ports in `open_ports()`,
 publishes the inference result and draws it in `process()`, and adds its RPC commands to `COMMANDS`;

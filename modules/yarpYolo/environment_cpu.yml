@@ -26,4 +26,4 @@ dependencies:
       - torch
       - torchvision
       # pulls opencv-python and numpy
-      - ultralytics>=8.4,<8.5
+      - ultralytics>=8.4.104,<8.5

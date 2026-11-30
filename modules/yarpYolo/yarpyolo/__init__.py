@@ -6,6 +6,8 @@ from .segment import YarpYoloSegment
 from .pose import YarpYoloPose
 from .obb import YarpYoloObb
 from .classify import YarpYoloClassify
+from .semantic import YarpYoloSemantic
+from .depth import YarpYoloDepth
 
 # model.task -> module class
 MODULES = {
@@ -14,4 +16,6 @@ MODULES = {
     'pose': YarpYoloPose,
     'obb': YarpYoloObb,
     'classify': YarpYoloClassify,
+    'semantic': YarpYoloSemantic,
+    'depth': YarpYoloDepth,
 }

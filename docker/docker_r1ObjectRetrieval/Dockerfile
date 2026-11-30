@@ -28,7 +28,7 @@ ARG user_name=user1
 
 # Install YOLO requirements and download the default model of yarpYolo
 # into its ResourceFinder context "yolo" (YARP_DATA_HOME default: ~/.local/share/yarp)
-RUN pip install --break-system-packages "ultralytics>=8.4,<8.5"
+RUN pip install --break-system-packages "ultralytics>=8.4.104,<8.5"
 RUN mkdir -p "$HOME/.local/share/yarp/contexts/yolo" && \
     python3 -c "from ultralytics.utils.downloads import attempt_download_asset as d; d('$HOME/.local/share/yarp/contexts/yolo/yolo26l.pt')"
 
