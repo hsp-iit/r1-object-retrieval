@@ -8,8 +8,8 @@
 
       The models are found in ~/.local/share/yarp/contexts/yolo (see modules/yarpYolo/README.MD):
       yolo26l.pt, yolo26l-seg.pt, yolo26l-pose.pt, yolo26l-obb.pt, yolo26l-cls.pt, yolo26l-sem-ade20k.pt,
-      yolo26l-depth.pt. The python3 modules run in the environment of yarpmanager: start it from the
-      activated conda environment, if yarpYolo uses one.
+      yolo26l-depth.pt. Nodes: the python3 modules run on console-yolo, a yarprun started from the
+      activated Python environment of yarpYolo (yarprun -\-server /console-yolo); everything else on console.
 
       RPC commands (help lists them), e.g.:
          yarp rpc /yarpYolo/command/rpc        detect:   where cup
@@ -27,106 +27,106 @@
    <module>
       <name>yarpdev</name>
       <parameters>--device deviceBundler --wrapper_device frameGrabber_nws_yarp --attached_device usbCamera --d /dev/video4 --width 640 --height 480 --framerate 30 --pixelType 6449010 --name /webcam</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <!--  YARP YOLO, one module for each task  -->
    <module>
       <name>python3</name>
-      <parameters>yarpYolo.py --from yarpYolo_R1.ini</parameters>
+      <parameters>yarpYolo.py --from yarpYolo_R1.ini --half</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
-      <node>localhost</node>
+      <node>console-yolo</node>
    </module>
 
    <module>
       <name>python3</name>
-      <parameters>yarpYolo.py --from yarpYolo_segment.ini</parameters>
+      <parameters>yarpYolo.py --from yarpYolo_segment.ini --half</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
-      <node>localhost</node>
+      <node>console-yolo</node>
    </module>
 
    <module>
       <name>python3</name>
-      <parameters>yarpYolo.py --from yarpYolo_pose.ini</parameters>
+      <parameters>yarpYolo.py --from yarpYolo_pose.ini --half</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
-      <node>localhost</node>
+      <node>console-yolo</node>
    </module>
 
    <module>
       <name>python3</name>
-      <parameters>yarpYolo.py --from yarpYolo_obb.ini</parameters>
+      <parameters>yarpYolo.py --from yarpYolo_obb.ini --half</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
-      <node>localhost</node>
+      <node>console-yolo</node>
    </module>
 
    <module>
       <name>python3</name>
-      <parameters>yarpYolo.py --from yarpYolo_classify.ini</parameters>
+      <parameters>yarpYolo.py --from yarpYolo_classify.ini --half</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
-      <node>localhost</node>
+      <node>console-yolo</node>
    </module>
 
    <module>
       <name>python3</name>
-      <parameters>yarpYolo.py --from yarpYolo_semantic.ini</parameters>
+      <parameters>yarpYolo.py --from yarpYolo_semantic.ini --half</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
-      <node>localhost</node>
+      <node>console-yolo</node>
    </module>
 
    <module>
       <name>python3</name>
-      <parameters>yarpYolo.py --from yarpYolo_depth.ini</parameters>
+      <parameters>yarpYolo.py --from yarpYolo_depth.ini --half</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
-      <node>localhost</node>
+      <node>console-yolo</node>
    </module>
 
    <!--  VIEWERS  -->
    <module>
       <name>yarpview</name>
       <parameters>--name /view/webcam:i --title webcam</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <module>
       <name>yarpview</name>
       <parameters>--name /view/yoloDetect:i --title detect</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <module>
       <name>yarpview</name>
       <parameters>--name /view/yoloSeg:i --title segment</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <module>
       <name>yarpview</name>
       <parameters>--name /view/yoloPose:i --title pose</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <module>
       <name>yarpview</name>
       <parameters>--name /view/yoloObb:i --title obb</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <module>
       <name>yarpview</name>
       <parameters>--name /view/yoloCls:i --title classify</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <module>
       <name>yarpview</name>
       <parameters>--name /view/yoloSem:i --title semantic</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <module>
       <name>yarpview</name>
       <parameters>--name /view/yoloDepth:i --title depth</parameters>
-      <node>localhost</node>
+      <node>console</node>
    </module>
 
    <!--  CONNECTIONS  -->
