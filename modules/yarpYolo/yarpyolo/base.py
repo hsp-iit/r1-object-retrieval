@@ -95,6 +95,14 @@ class YarpYoloBase(yarp.RFModule):
         self.model = model
         self.model_path = model_path
         self._ports = []
+        # RGBD sensor client (see open_input)
+        self.rgbd = None
+        self._rgbd_driver = None
+        # set by a task (in open_ports) that uses the depth images of the RGBD sensor client:
+        # then each frame is read with its depth image, in rgbd_depth (see read_input)
+        self.need_depth = False
+        # stamp of the last input image (invalid if its source does not set it)
+        self.rgb_stamp = yarp.Stamp()
         # name -> (method name, help line), from the base class to the most derived one
         self._commands = {}
         for klass in reversed(type(self).__mro__):
@@ -104,8 +112,6 @@ class YarpYoloBase(yarp.RFModule):
 
     def configure(self, rf):
         self.period = get(rf, 'period', 0.035)
-        self.image_w = get(rf, 'image_width', 640)
-        self.image_h = get(rf, 'image_height', 480)
         self.min_conf = get(rf, 'min_confidence', 0.95)
         # inference image size; 0: the one stored in the model (or 640)
         self.imgsz = get(rf, 'imgsz', 0)
@@ -128,15 +134,15 @@ class YarpYoloBase(yarp.RFModule):
         # Number of processed frames: lets a command wait for the next result (see wait_next_frame)
         self._frame_count = 0
 
-        # Preparing images
+        # Images: sized on the first frame received from the camera (see resize_buffers)
+        self.image_w, self.image_h = 0, 0
         self._in_buf_image = yarp.ImageRgb()
-        self._in_buf_image.resize(self.image_w, self.image_h)
         self._out_buf_image = yarp.ImageRgb()
-        self._out_buf_image.resize(self.image_w, self.image_h)
-        self._out_buf_array = as_numpy(self._out_buf_image)
+        self._out_buf_array = None
 
         try:
-            self._input_image_port = self.open_port(yarp.BufferedPortImageRgb(), rf, 'input_image_port', '/image:i')
+            if not self.open_input(rf):
+                return False
             self._output_image_port = self.open_port(yarp.Port(), rf, 'output_image_port', '/image:o')
             if not self.open_ports(rf):
                 return False
@@ -157,6 +163,34 @@ class YarpYoloBase(yarp.RFModule):
         self._ports.append(port)
         return port
 
+    def open_input(self, rf):
+        """Opens the source of the input images: the RGBDSensor_nwc_yarp client configured in the
+        [RGBD_SENSOR_NWC] group if there is one (self.rgbd is its IRGBDSensor), otherwise the
+        input image port (self.rgbd is None)."""
+        if not rf.check('RGBD_SENSOR_NWC'):
+            self._input_image_port = self.open_port(yarp.BufferedPortImageRgb(), rf, 'input_image_port', '/image:i')
+            return True
+        # the parameters of RGBDSensor_nwc_yarp: localImagePort, remoteImagePort, ImageCarrier, ...
+        prop = yarp.Property(rf.findGroup('RGBD_SENSOR_NWC').tail().toString())
+        if not prop.check('device'):
+            prop.put('device', 'RGBDSensor_nwc_yarp')
+        self._rgbd_driver = yarp.PolyDriver()
+        if not self._rgbd_driver.open(prop):
+            print('Cannot open the RGBD sensor client: check the [RGBD_SENSOR_NWC] group')
+            return False
+        self.rgbd = self._rgbd_driver.viewIRGBDSensor()
+        if self.rgbd is None:
+            print('The device of [RGBD_SENSOR_NWC] has no IRGBDSensor interface')
+            return False
+        self._rgbd_frame = yarp.FlexImage()
+        self.rgbd_depth = yarp.ImageFloat()
+        self.rgbd_depth_stamp = yarp.Stamp()
+        # (count, time) of the stamp of the last processed RGB frame: the client returns the last
+        # frame received, so the same frame can be read more than once
+        self._last_rgbd_stamp = None
+        print('Input images from the RGBD sensor client {:s}'.format(prop.find('remoteImagePort').toString()))
+        return True
+
     def open_ports(self, rf):
         """Hook: opens the task-specific ports and reads the task-specific parameters."""
         return True
@@ -166,6 +200,8 @@ class YarpYoloBase(yarp.RFModule):
         # configure() may have failed before opening all the ports
         for port in self._ports:
             port.close()
+        if self._rgbd_driver is not None and self._rgbd_driver.isValid():
+            self._rgbd_driver.close()
         return True
 
     def getPeriod(self):
@@ -187,11 +223,59 @@ class YarpYoloBase(yarp.RFModule):
         an RGB numpy array of the size of frame (frame itself can be modified)."""
         raise NotImplementedError
 
+    def __additional_read__(self):
+        """Hook: performs additional reading operations before the main update loop."""
+        return None
+
+    def __additional_write__(self, additional):
+        """Hook: performs additional writing operations after the main update loop."""
+        return True
+
+    def read_input(self):
+        """Copies the next input image in self._in_buf_image, and its stamp in self.rgb_stamp.
+        With the RGBD sensor client and need_depth, reads also the depth image, in self.rgbd_depth
+        (stamp in self.rgbd_depth_stamp): getImages() gives the last image received on each stream,
+        so the two can be from different frames (see YarpYoloDetect.depth_in_sync).
+        Returns False if the input port is closed, None if no new image is available (RGBD sensor
+        client), True otherwise."""
+        if self.rgbd is None:
+            received_image = self._input_image_port.read()
+            if received_image is None:  # port closed
+                return False
+            self._input_image_port.getEnvelope(self.rgb_stamp)
+            self._in_buf_image.copy(received_image)
+            return True
+        if self.need_depth:
+            ok = self.rgbd.getImages(self._rgbd_frame, self.rgbd_depth, self.rgb_stamp, self.rgbd_depth_stamp)
+        else:
+            ok = self.rgbd.getRgbImage(self._rgbd_frame, self.rgb_stamp)
+        if not ok:
+            return None  # no image received yet (with need_depth: on one of the two streams)
+        stamp = (self.rgb_stamp.getCount(), self.rgb_stamp.getTime())
+        if self.rgb_stamp.isValid() and stamp == self._last_rgbd_stamp:
+            return None  # already processed
+        self._last_rgbd_stamp = stamp
+        self._in_buf_image.copy(self._rgbd_frame)
+        return True
+
+    def resize_buffers(self, width, height):
+        """Sizes the output image as the input one: on the first frame, or if the camera changes resolution."""
+        if (width, height) == (self.image_w, self.image_h):
+            return
+        print('Image size: {:d}x{:d}'.format(width, height))
+        self.image_w, self.image_h = width, height
+        self._out_buf_image.resize(width, height)
+        # resize() reallocates the memory: the old view is not valid anymore
+        self._out_buf_array = as_numpy(self._out_buf_image)
+
     def updateModule(self):
-        received_image = self._input_image_port.read()
-        if received_image is None:  # port closed
+        ok = self.read_input()
+        if ok is False:
             return False
-        self._in_buf_image.copy(received_image)
+        if ok is None:
+            return True
+        additional = self.__additional_read__()
+        self.resize_buffers(self._in_buf_image.width(), self._in_buf_image.height())
         frame = as_numpy(self._in_buf_image)
         if self.paused:
             self._out_buf_array[:, :] = frame
@@ -201,7 +285,12 @@ class YarpYoloBase(yarp.RFModule):
             result = self.model.predict(img, **self.predict_kwargs())[0]
             self._out_buf_array[:, :] = self.process(result, frame)
             self._frame_count += 1
+        # the stamp of the input image: lets a reader pair the output with other streams (e.g. the depth)
+        if self.rgb_stamp.isValid():
+            self._output_image_port.setEnvelope(self.rgb_stamp)
         self._output_image_port.write(self._out_buf_image)
+        if not self.__additional_write__(additional):
+            return False
         return True
 
     # ---------------------------------------------------------------- RPC
