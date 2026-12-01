@@ -98,6 +98,11 @@ class YarpYoloBase(yarp.RFModule):
         # RGBD sensor client (see open_input)
         self.rgbd = None
         self._rgbd_driver = None
+        # set by a task (in open_ports) that uses the depth images of the RGBD sensor client:
+        # then each frame is read with its depth image, in rgbd_depth (see read_input)
+        self.need_depth = False
+        # stamp of the last input image (invalid if its source does not set it)
+        self.rgb_stamp = yarp.Stamp()
         # name -> (method name, help line), from the base class to the most derived one
         self._commands = {}
         for klass in reversed(type(self).__mro__):
@@ -178,7 +183,8 @@ class YarpYoloBase(yarp.RFModule):
             print('The device of [RGBD_SENSOR_NWC] has no IRGBDSensor interface')
             return False
         self._rgbd_frame = yarp.FlexImage()
-        self._rgbd_stamp = yarp.Stamp()
+        self.rgbd_depth = yarp.ImageFloat()
+        self.rgbd_depth_stamp = yarp.Stamp()
         # (count, time) of the stamp of the last processed RGB frame: the client returns the last
         # frame received, so the same frame can be read more than once
         self._last_rgbd_stamp = None
@@ -226,18 +232,27 @@ class YarpYoloBase(yarp.RFModule):
         return True
 
     def read_input(self):
-        """Copies the next input image in self._in_buf_image. Returns False if the input port is
-        closed, None if no new image is available (RGBD sensor client), True otherwise."""
+        """Copies the next input image in self._in_buf_image, and its stamp in self.rgb_stamp.
+        With the RGBD sensor client and need_depth, reads also the depth image, in self.rgbd_depth
+        (stamp in self.rgbd_depth_stamp): getImages() gives the last image received on each stream,
+        so the two can be from different frames (see YarpYoloDetect.depth_in_sync).
+        Returns False if the input port is closed, None if no new image is available (RGBD sensor
+        client), True otherwise."""
         if self.rgbd is None:
             received_image = self._input_image_port.read()
             if received_image is None:  # port closed
                 return False
+            self._input_image_port.getEnvelope(self.rgb_stamp)
             self._in_buf_image.copy(received_image)
             return True
-        if not self.rgbd.getRgbImage(self._rgbd_frame, self._rgbd_stamp):
-            return None  # no image received yet
-        stamp = (self._rgbd_stamp.getCount(), self._rgbd_stamp.getTime())
-        if self._rgbd_stamp.isValid() and stamp == self._last_rgbd_stamp:
+        if self.need_depth:
+            ok = self.rgbd.getImages(self._rgbd_frame, self.rgbd_depth, self.rgb_stamp, self.rgbd_depth_stamp)
+        else:
+            ok = self.rgbd.getRgbImage(self._rgbd_frame, self.rgb_stamp)
+        if not ok:
+            return None  # no image received yet (with need_depth: on one of the two streams)
+        stamp = (self.rgb_stamp.getCount(), self.rgb_stamp.getTime())
+        if self.rgb_stamp.isValid() and stamp == self._last_rgbd_stamp:
             return None  # already processed
         self._last_rgbd_stamp = stamp
         self._in_buf_image.copy(self._rgbd_frame)
@@ -270,6 +285,9 @@ class YarpYoloBase(yarp.RFModule):
             result = self.model.predict(img, **self.predict_kwargs())[0]
             self._out_buf_array[:, :] = self.process(result, frame)
             self._frame_count += 1
+        # the stamp of the input image: lets a reader pair the output with other streams (e.g. the depth)
+        if self.rgb_stamp.isValid():
+            self._output_image_port.setEnvelope(self.rgb_stamp)
         self._output_image_port.write(self._out_buf_image)
         if not self.__additional_write__(additional):
             return False
