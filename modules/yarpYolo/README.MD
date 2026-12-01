@@ -51,7 +51,6 @@ with port names that do not clash with the ones of the detection module.
 | `imgsz`            | `0`                         | inference image size; `0`: the one stored in the model (or 640) |
 | `half`             | `false`                     | half precision (FP16) inference: less GPU memory and faster on recent GPUs; ignored on the CPU |
 | `where_timeout`    | `5.0`                       | seconds the `where` (and `is`) command waits for a new image |
-| `image_width`, `image_height` | `640`, `480`     | size of the input images |
 | `period`           | `0.035`                     | module period [s] |
 | `task`             | the task of the model       | if set, the module refuses to start if the model is for another task |
 | `name`             | `/yarpYolo`                 | prefix of the default port names |
@@ -59,9 +58,20 @@ with port names that do not clash with the ones of the detection module.
 
 Task-specific parameters are listed in [Tasks](#tasks).
 
+## Input images
+The images come from one of two sources:
+- the input image port (default `/yarpYolo/image:i`, parameter `input_image_port`), to connect to any
+  image stream (e.g. a webcam or the `rgbImage:o` port of a camera);
+- an `RGBDSensor_nwc_yarp` client connected to an RGBD camera, if the configuration file has an
+  `[RGBD_SENSOR_NWC]` group with its parameters (`remoteImagePort`, `localImagePort`, `ImageCarrier`, ...;
+  `device` defaults to `RGBDSensor_nwc_yarp`): the module connects to the camera itself, and there is no input image port.
+  See the commented example in [yarpYolo_R1.ini](../../app/yarpYolo/conf/yarpYolo_R1.ini).
+
+In both cases the size of the images is the one of the camera: the output images take the size of the input ones.
+
 ## Usage
 Every task module has these ports:
-- the input image port (default `/yarpYolo/image:i`)
+- the input image port (default `/yarpYolo/image:i`), unless the images come from an RGBD sensor client (see [Input images](#input-images))
 - the input command RPC port (default `/yarpYolo/command/rpc`)
 - the output image port, where the result of the inference is plotted (default `/yarpYolo/image:o`)
 
@@ -83,6 +93,10 @@ Port names below use the default prefix `/yarpYolo` (parameter `name`).
   - `detect`: restore the default situation, detecting all the objects in the input image
   - `label <something>`: highlights all the occurrencies of "something" in the input image
   - `where <something>`: returns if "something" is found in the next processed image
+- depth passthrough: the depth image of the camera, forwarded on `/yarpYolo/orig_depth:o` (parameter
+  `output_depth_port`) with each processed frame (if a new one arrived). With the input image port it is read from
+  `/yarpYolo/orig_depth:i` (parameter `input_depth_port`, `ImageFloat`), and the passthrough is enabled if
+  `input_depth_port` is set; with the RGBD sensor client it is read from the client, and enabled if `output_depth_port` is set
 
 ### Instance segmentation (`segment`, e.g. `yolo26l-seg.pt`)
 Everything of the detection, plus:

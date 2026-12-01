@@ -25,7 +25,16 @@ class YarpYoloDetect(YarpYoloBase):
     NONE = 999
 
     def open_ports(self, rf):
-        if get(rf, 'input_depth_port', None) is not None:
+        # Depth passthrough: the depth image of the camera, forwarded with each processed frame.
+        # With the RGBD sensor client the depth comes from it, and is forwarded if output_depth_port is set;
+        # with the input image port, it comes from input_depth_port, and is forwarded if that is set
+        if self.rgbd is not None:
+            if get(rf, 'output_depth_port', None) is not None:
+                self._rgbd_depth = yarp.ImageFloat()
+                self._rgbd_depth_stamp = yarp.Stamp()
+                self._last_depth_stamp = None
+                self._pass_depth_out_port = self.open_port(yarp.Port(), rf, 'output_depth_port', '/orig_depth:o')
+        elif get(rf, 'input_depth_port', None) is not None:
             self._pass_depth_in_port = self.open_port(yarp.BufferedPortImageFloat(), rf, 'input_depth_port', '/orig_depth:i')
             self._pass_depth_out_port = self.open_port(yarp.Port(), rf, 'output_depth_port', '/orig_depth:o')
         self.where_timeout = get(rf, 'where_timeout', 5.0)
@@ -37,10 +46,17 @@ class YarpYoloDetect(YarpYoloBase):
 
     def __additional_read__(self):
         """Hook: performs additional reading operations before the main update loop."""
-        received_depth = None
-        if hasattr(self, '_pass_depth_in_port'):
-            received_depth = self._pass_depth_in_port.read(False)
-        return received_depth
+        if not hasattr(self, '_pass_depth_out_port'):
+            return None
+        if self.rgbd is None:
+            return self._pass_depth_in_port.read(False)
+        if not self.rgbd.getDepthImage(self._rgbd_depth, self._rgbd_depth_stamp):
+            return None  # no depth received yet
+        stamp = (self._rgbd_depth_stamp.getCount(), self._rgbd_depth_stamp.getTime())
+        if self._rgbd_depth_stamp.isValid() and stamp == self._last_depth_stamp:
+            return None  # already forwarded
+        self._last_depth_stamp = stamp
+        return self._rgbd_depth
 
     def __additional_write__(self, additional):
         """Hook: performs additional writing operations after the main update loop."""

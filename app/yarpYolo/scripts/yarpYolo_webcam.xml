@@ -23,7 +23,7 @@
 
    <!--  WEBCAM  -->
    <!-- usbCamera (V4L2): -\-d is the video device of the webcam (ls -l /dev/v4l/by-id lists them by name);
-        pixelType 6449010 is VOCAB_PIXEL_RGB. 640x480: the image size of the yarpYolo configuration files -->
+        pixelType 6449010 is VOCAB_PIXEL_RGB. The yarpYolo modules take the image size from the images they receive -->
    <module>
       <name>yarpdev</name>
       <parameters>--device deviceBundler --wrapper_device frameGrabber_nws_yarp --attached_device usbCamera --d /dev/video4 --width 640 --height 480 --framerate 30 --pixelType 6449010 --name /webcam</parameters>
