@@ -187,10 +187,19 @@ class YarpYoloBase(yarp.RFModule):
         an RGB numpy array of the size of frame (frame itself can be modified)."""
         raise NotImplementedError
 
+    def __additional_read__(self):
+        """Hook: performs additional reading operations before the main update loop."""
+        return None
+
+    def __additional_write__(self, additional):
+        """Hook: performs additional writing operations after the main update loop."""
+        return True
+
     def updateModule(self):
         received_image = self._input_image_port.read()
         if received_image is None:  # port closed
             return False
+        additional = self.__additional_read__()
         self._in_buf_image.copy(received_image)
         frame = as_numpy(self._in_buf_image)
         if self.paused:
@@ -202,6 +211,8 @@ class YarpYoloBase(yarp.RFModule):
             self._out_buf_array[:, :] = self.process(result, frame)
             self._frame_count += 1
         self._output_image_port.write(self._out_buf_image)
+        if not self.__additional_write__(additional):
+            return False
         return True
 
     # ---------------------------------------------------------------- RPC

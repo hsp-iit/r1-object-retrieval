@@ -25,11 +25,29 @@ class YarpYoloDetect(YarpYoloBase):
     NONE = 999
 
     def open_ports(self, rf):
+        if get(rf, 'input_depth_port', None) is not None:
+            self._pass_depth_in_port = self.open_port(yarp.BufferedPortImageFloat(), rf, 'input_depth_port', '/orig_depth:i')
+            self._pass_depth_out_port = self.open_port(yarp.Port(), rf, 'output_depth_port', '/orig_depth:o')
         self.where_timeout = get(rf, 'where_timeout', 5.0)
         self.output_coords_port = self.open_port(yarp.BufferedPortBottle(), rf, 'where_coord_port', '/where_coords:o')
         # Labels detected in the last processed frame: used to answer the 'where' command
         self._detected = set()
         self.label_num = self.ALL
+        return True
+
+    def __additional_read__(self):
+        """Hook: performs additional reading operations before the main update loop."""
+        received_depth = None
+        if hasattr(self, '_pass_depth_in_port'):
+            received_depth = self._pass_depth_in_port.read(False)
+        return received_depth
+
+    def __additional_write__(self, additional):
+        """Hook: performs additional writing operations after the main update loop."""
+        # additional: the depth image received with the last frame, None if no new depth arrived.
+        # Port.write() sends it before the next read() reuses the buffer: no copy needed
+        if additional is not None and hasattr(self, '_pass_depth_out_port'):
+            self._pass_depth_out_port.write(additional)
         return True
 
     # ---------------------------------------------------------------- detections
