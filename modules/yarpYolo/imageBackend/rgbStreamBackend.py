@@ -1,0 +1,63 @@
+import yarp
+
+from .abstractBackend import AbstractBackend, Frame
+from .typedFrames import YarpFrame
+from .imgBackendExceptions import WrongFrameTypeError, FrameNotAvailableError, InputNotInitializedError, OutputNotInitializedError
+
+class RGBStreamBackend(AbstractBackend):
+
+    def __init__(self, ownerName: str):
+        self._input_image_port = None
+        self._output_image_port = None
+        self._ownerName = ownerName
+
+
+    def initialize_inputs(self, rf) -> bool:
+        port_name = rf.check('input_image_port', yarp.Value(self._ownerName + '/image:i')).asString()
+        self._input_image_port = yarp.BufferedPortImageRgb()
+        if not self._input_image_port.open(port_name):
+            print(f"Failed to open input image port {port_name}")
+            self._input_image_port = None
+        return self._input_image_port is not None
+
+    def initialize_outputs(self, rf) -> bool:
+        port_name = rf.check('output_image_port', yarp.Value(self._ownerName + '/image:o')).asString()
+        self._output_image_port = yarp.Port()
+        if not self._output_image_port.open(port_name):
+            print(f"Failed to open output image port {port_name}")
+            self._output_image_port = None
+        return self._output_image_port is not None
+
+    def get_images(self) -> Frame | None:
+        if self._input_image_port is None:
+            raise InputNotInitializedError("Input image port is not initialized")
+        img = self._input_image_port.read(False)
+        if img is None:
+            raise FrameNotAvailableError("No new frame is available")
+        stamp = yarp.Stamp()
+        self._input_image_port.getEnvelope(stamp)
+        return YarpFrame(rgb=img, stamp=stamp)
+
+
+    def send_results(self, results: Frame) -> bool:
+        if self._output_image_port is None:
+            raise OutputNotInitializedError("Output image port is not initialized")
+        img = results.rgb
+        if img is None:
+            raise FrameNotAvailableError("No image to send")
+        if not isinstance(img, yarp.ImageRgb):
+            raise WrongFrameTypeError("Expected a yarp.ImageRgb for sending results")
+        stamp = results.stamp
+        if stamp is not None and stamp.isValid():
+            self._output_image_port.setEnvelope(stamp)
+        self._output_image_port.write(img)
+        return True
+
+    def close(self) -> bool:
+        if self._input_image_port is not None:
+            self._input_image_port.close()
+            self._input_image_port = None
+        if self._output_image_port is not None:
+            self._output_image_port.close()
+            self._output_image_port = None
+        return True
