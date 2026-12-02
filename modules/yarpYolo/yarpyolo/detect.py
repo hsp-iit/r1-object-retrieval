@@ -5,7 +5,6 @@ from YarpYoloDetect: they keep its port and commands, and redefine detections(),
 if their objects are not axis-aligned boxes.
 """
 
-import time
 import yarp
 from ultralytics.utils.plotting import Annotator, colors
 
@@ -26,79 +25,11 @@ class YarpYoloDetect(YarpYoloBase):
     NONE = 999
 
     def open_ports(self, rf):
-        # Depth passthrough: the depth image of the camera, forwarded with each processed frame.
-        # With the RGBD sensor client the depth comes from it, and is forwarded if output_depth_port is set;
-        # with the input image port, it comes from input_depth_port, and is forwarded if that is set
-        if self.rgbd is not None:
-            if get(rf, 'output_depth_port', None) is not None:
-                self.need_depth = True
-                self._last_depth_stamp = None
-                self._pass_depth_out_port = self.open_port(yarp.Port(), rf, 'output_depth_port', '/orig_depth:o')
-        elif get(rf, 'input_depth_port', None) is not None:
-            self._pass_depth_stamp = yarp.Stamp()
-            self._pass_depth_in_port = self.open_port(yarp.BufferedPortImageFloat(), rf, 'input_depth_port', '/orig_depth:i')
-            self._pass_depth_out_port = self.open_port(yarp.Port(), rf, 'output_depth_port', '/orig_depth:o')
-        # A depth image is forwarded only if its stamp differs from the one of the RGB image by at most
-        # max_rgbd_time_diff seconds (default: about half a frame at 30 fps); 0 disables the check
-        self.max_rgbd_time_diff = get(rf, 'max_rgbd_time_diff', 0.02)
-        self._unsync_count = 0
-        self._unsync_warn_time = 0.0
         self.where_timeout = get(rf, 'where_timeout', 5.0)
         self.output_coords_port = self.open_port(yarp.BufferedPortBottle(), rf, 'where_coord_port', '/where_coords:o')
         # Labels detected in the last processed frame: used to answer the 'where' command
         self._detected = set()
         self.label_num = self.ALL
-        return True
-
-    def __additional_read__(self):
-        """Hook: performs additional reading operations before the main update loop.
-        Returns (depth image, stamp) to forward, or None: no passthrough, no new depth image, or
-        a depth image not in sync with the RGB one."""
-        if not hasattr(self, '_pass_depth_out_port'):
-            return None
-        if self.rgbd is None:
-            depth = self._pass_depth_in_port.read(False)
-            if depth is None:
-                return None  # no new depth image
-            stamp = self._pass_depth_stamp
-            self._pass_depth_in_port.getEnvelope(stamp)
-            return (depth, stamp) if self.depth_in_sync(stamp) else None
-        # read with the RGB image by read_input()
-        depth, stamp = self.rgbd_depth, self.rgbd_depth_stamp
-        key = (stamp.getCount(), stamp.getTime())
-        if stamp.isValid() and key == self._last_depth_stamp:
-            return None  # already forwarded
-        if not self.depth_in_sync(stamp):
-            return None  # not marked as forwarded: it can be in sync with the next RGB image
-        self._last_depth_stamp = key
-        return depth, stamp
-
-    def depth_in_sync(self, depth_stamp):
-        """Whether the depth image of depth_stamp goes with the RGB image being processed: their stamps
-        differ by at most max_rgbd_time_diff. True if the check is disabled or a stamp is invalid."""
-        if self.max_rgbd_time_diff <= 0 or not (self.rgb_stamp.isValid() and depth_stamp.isValid()):
-            return True
-        dt = abs(self.rgb_stamp.getTime() - depth_stamp.getTime())
-        if dt <= self.max_rgbd_time_diff:
-            return True
-        # warn at most every 5 s
-        self._unsync_count += 1
-        now = time.time()
-        if now - self._unsync_warn_time > 5.0:
-            print('Depth image not forwarded: {:.1f} ms from the RGB image (max_rgbd_time_diff {:.1f} ms); '
-                  '{:d} depth images skipped so far'.format(dt * 1000, self.max_rgbd_time_diff * 1000, self._unsync_count))
-            self._unsync_warn_time = now
-        return False
-
-    def __additional_write__(self, additional):
-        """Hook: performs additional writing operations after the main update loop."""
-        # additional: (depth image, stamp) of the last frame, or None (see __additional_read__).
-        # Port.write() sends it before the next read reuses the buffer: no copy needed
-        if additional is not None:
-            depth, stamp = additional
-            if stamp.isValid():
-                self._pass_depth_out_port.setEnvelope(stamp)
-            self._pass_depth_out_port.write(depth)
         return True
 
     # ---------------------------------------------------------------- detections

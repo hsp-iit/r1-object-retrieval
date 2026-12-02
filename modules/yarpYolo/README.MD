@@ -69,6 +69,22 @@ The images come from one of two sources:
 
 In both cases the size of the images is the one of the camera: the output images take the size of the input ones.
 
+### Depth passthrough
+With any task, the depth image of the camera can be forwarded on `/yarpYolo/orig_depth:o` (parameter
+`output_depth_port`, `ImageFloat`) with each processed frame (if a new one arrived):
+- with the input image port, it is read from `/yarpYolo/orig_depth:i` (parameter `input_depth_port`), and the
+  passthrough is enabled if `input_depth_port` is set;
+- with the RGBD sensor client, it is read from the client together with the RGB image (`getImages()`), and the
+  passthrough is enabled if `output_depth_port` is set.
+
+A depth image is forwarded only if its timestamp differs from the one of the RGB image by at most `max_rgbd_time_diff`
+seconds (default `0.02`; `0` disables the check, which is also skipped if a stream has no timestamps): the two streams
+arrive separately, so the last depth image received can be from another frame.
+The output images and the depth images are sent with the timestamps of the input ones (port envelope), to pair them.
+
+The input and output of the images are implemented by the image backends in [imageBackend](imageBackend/), one
+per source, chosen by the configuration (`make_backend()` in [backendFactory.py](imageBackend/backendFactory.py)).
+
 ## Usage
 Every task module has these ports:
 - the input image port (default `/yarpYolo/image:i`), unless the images come from an RGBD sensor client (see [Input images](#input-images))
@@ -93,15 +109,6 @@ Port names below use the default prefix `/yarpYolo` (parameter `name`).
   - `detect`: restore the default situation, detecting all the objects in the input image
   - `label <something>`: highlights all the occurrencies of "something" in the input image
   - `where <something>`: returns if "something" is found in the next processed image
-- depth passthrough: the depth image of the camera, forwarded on `/yarpYolo/orig_depth:o` (parameter
-  `output_depth_port`) with each processed frame (if a new one arrived). With the input image port it is read from
-  `/yarpYolo/orig_depth:i` (parameter `input_depth_port`, `ImageFloat`), and the passthrough is enabled if
-  `input_depth_port` is set; with the RGBD sensor client it is read from the client together with the RGB image
-  (`getImages()`), and enabled if `output_depth_port` is set.
-  A depth image is forwarded only if its timestamp differs from the one of the RGB image by at most `max_rgbd_time_diff`
-  seconds (default `0.02`; `0` disables the check, which is also skipped if a stream has no timestamps): the two streams
-  arrive on separate ports, so the last depth image received can be from another frame.
-  The output images and the depth images are sent with the timestamps of the input ones (port envelope), to pair them.
 
 ### Instance segmentation (`segment`, e.g. `yolo26l-seg.pt`)
 Everything of the detection, plus:
