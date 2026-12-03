@@ -25,6 +25,7 @@ class YarpYoloSegment(YarpYoloDetect):
             return False
         self.mask_alpha = get(rf, 'mask_alpha', 0.5)
         self.output_mask_port = self.open_port(yarp.BufferedPortImageMono(), rf, 'mask_port', '/mask:o')
+        self.output_polygons_port = self.open_port(yarp.BufferedPortBottle(), rf, 'polygons_port', '/polygons:o')
         return True
 
     def process(self, result, frame):
@@ -33,7 +34,17 @@ class YarpYoloSegment(YarpYoloDetect):
         overlay = frame.copy()
         # Polygons of the masks, in the coordinates of frame, in the order of the detections
         polygons = result.masks.xy if result.masks is not None else []
-        for i, ((cls, _, _), polygon) in enumerate(zip(self.detections(result), polygons)):
+        pout = self.output_polygons_port.prepare()
+        pout.clear()
+        for i, ((cls, conf, _), polygon) in enumerate(zip(self.detections(result), polygons)):
+            # one entry per object, also without points: the index is the same as in where_coords:o
+            p = pout.addList()
+            p.addString(self.labels[cls])
+            p.addFloat32(conf)
+            for x, y in polygon.tolist():
+                v = p.addList()
+                v.addFloat32(x)
+                v.addFloat32(y)
             if len(polygon) == 0:
                 continue
             points = [np.round(polygon).astype(np.int32)]
@@ -46,6 +57,13 @@ class YarpYoloSegment(YarpYoloDetect):
         img.resize(frame.shape[1], frame.shape[0])
         as_numpy(img, 1)[:] = mask
         self.output_mask_port.write()
+
+        if pout.size() == 0:
+            pout.addString('nothing')
+        # the stamp of the input image lets a reader pair the polygons with other streams (e.g. the depth)
+        if self.rgb_stamp.isValid():
+            self.output_polygons_port.setEnvelope(self.rgb_stamp)
+        self.output_polygons_port.write()
         # boxes, labels and where_coords:o
         return super().process(result, frame)
 

@@ -115,6 +115,10 @@ Everything of the detection, plus:
 - port `/yarpYolo/mask:o` (parameter `mask_port`): `ImageMono` of the size of the input image, 0 on the background.
   With `mask_mode instance` (default), the pixels of an object are its index + 1 in `where_coords:o`; with
   `mask_mode class`, its class index + 1. Values over 255 are saturated. Where objects overlap, the later one wins.
+- port `/yarpYolo/polygons:o` (parameter `polygons_port`): the contour of the mask of every object, in the order of
+  `where_coords:o`, `(<label> <confidence> (<x> <y>) ...)`, in pixels of the input image (an object whose mask is
+  too small for a contour has no points); or `nothing`. Sent with the timestamp of the input image (port envelope),
+  to pair it with other streams (e.g. the depth images).
 - parameters: `mask_mode` (`instance`), `mask_alpha` (`0.5`, opacity of the masks on the output image)
 - commands: `mask_mode instance|class`
 
