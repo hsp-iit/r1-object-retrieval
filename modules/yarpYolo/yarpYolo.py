@@ -1,6 +1,9 @@
 import sys
 import yarp
 
+# line by line also when stdout is a pipe (e.g. yarpmanager): otherwise the messages come out late and in blocks
+sys.stdout.reconfigure(line_buffering=True)
+
 from yarpyolo import MODULES, POSITION_MODULES, load_model
 from yarpyolo.base import get
 
@@ -10,16 +13,11 @@ yarp.Network.init()
 
 def main():
     rf = yarp.ResourceFinder()
-    rf.setVerbose(True)
     rf.setDefaultContext("yarpYolo")
-    conffile = rf.find("from").asString()
-    if not conffile:
-        print('Using default conf file')
-        rf.setDefaultConfigFile('yarpYolo_R1.ini')
-    else:
-        rf.setDefaultConfigFile(rf.find("from").asString())
-
+    # --from on the command line takes the place of the default
+    rf.setDefaultConfigFile('yarpYolo_R1.ini')
     rf.configure(sys.argv)
+    print('Configuration file: {:s}'.format(rf.find('from').asString() or 'none found'))
 
     model, model_path = load_model(rf)
     if model is None:

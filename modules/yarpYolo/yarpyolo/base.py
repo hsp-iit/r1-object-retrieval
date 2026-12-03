@@ -17,6 +17,7 @@ import cv2
 import yarp
 import torch
 from ultralytics import YOLO
+from ultralytics.cfg import DEFAULT_CFG_DICT
 
 from imageBackend.backendFactory import make_backend
 from imageBackend.typedFrames import YarpFrame
@@ -197,7 +198,11 @@ class YarpYoloBase(yarp.RFModule):
         if self.imgsz > 0:
             kwargs['imgsz'] = self.imgsz
         if self.half:
-            kwargs['half'] = True
+            # 'half' is deprecated since 'quantize' (16: FP16), which older versions do not have
+            if 'quantize' in DEFAULT_CFG_DICT:
+                kwargs['quantize'] = 16
+            else:
+                kwargs['half'] = True
         return kwargs
 
     def process(self, result, frame):
