@@ -39,9 +39,22 @@ def as_numpy(img, channels=3, dtype=np.uint8):
     return rows.reshape(h, w, channels) if channels > 1 else rows
 
 
+TEXT_FONT, TEXT_SCALE, TEXT_THICKNESS = cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1
+
+
+def text_size(lines):
+    """(width, height) in pixels of lines drawn by draw_text(), backgrounds included."""
+    width = height = 0
+    for line in lines:
+        (tw, th), baseline = cv2.getTextSize(line, TEXT_FONT, TEXT_SCALE, TEXT_THICKNESS)
+        width = max(width, tw + 4)
+        height += th + baseline + 4
+    return width, height
+
+
 def draw_text(img, lines, origin=(5, 5), color=(255, 255, 255), background=(0, 0, 0)):
     """Draws lines of text on img, one below the other, starting from origin (top-left corner)."""
-    font, scale, thickness = cv2.FONT_HERSHEY_SIMPLEX, 0.6, 1
+    font, scale, thickness = TEXT_FONT, TEXT_SCALE, TEXT_THICKNESS
     x, y = origin
     for line in lines:
         (tw, th), baseline = cv2.getTextSize(line, font, scale, thickness)

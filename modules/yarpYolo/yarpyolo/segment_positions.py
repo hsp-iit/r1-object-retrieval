@@ -5,7 +5,7 @@ import numpy as np
 import cv2
 import yarp
 
-from .base import as_numpy, get
+from .base import as_numpy, draw_text, get, text_size
 from .segment import YarpYoloSegment
 
 
@@ -45,6 +45,10 @@ def object_position(depth, polygon, intrinsics, erode, min_pixels):
 
 class YarpYoloSegmentPositions(YarpYoloSegment):
 
+    COMMANDS = {
+        'draw_positions': ('cmd_draw_positions', 'draw_positions on|off : the positions of the objects on the output image'),
+    }
+
     def open_ports(self, rf):
         if not super().open_ports(rf):
             return False
@@ -55,18 +59,26 @@ class YarpYoloSegmentPositions(YarpYoloSegment):
         self.depth_erode = get(rf, 'depth_erode', 5)
         self.min_depth_pixels = get(rf, 'min_depth_pixels', 20)
         self._depth_size_warned = False
+        self.draw_positions = get(rf, 'draw_positions', True)
+        self.depth_unit = get(rf, 'depth_unit', 'm')
         self.output_positions_port = self.open_port(yarp.BufferedPortBottle(), rf, 'positions_port', '/positions:o')
         return True
 
     def process(self, result, frame):
         # positions first: the drawing of the masks in super().process() changes frame, not the depth
         depth = self.depth_for(frame)
-        if depth is not None:
-            self.publish_positions(result, depth)
+        positions = self.publish_positions(result, depth) if depth is not None else []
         # masks, polygons:o, boxes, labels and where_coords:o
-        return super().process(result, frame)
+        image = super().process(result, frame)
+        # after the masks and the boxes: they would cover the labels of the positions
+        if self.draw_positions and depth is not None:
+            self.draw_position_labels(image, positions)
+        return image
 
     def publish_positions(self, result, depth):
+        """Sends the positions of the objects on positions:o, and returns them: a list of
+        (class index, polygon, (X, Y, Z) or None), for the objects with a mask."""
+        positions = []
         bout = self.output_positions_port.prepare()
         bout.clear()
         polygons = result.masks.xy if result.masks is not None else []
@@ -77,14 +89,35 @@ class YarpYoloSegmentPositions(YarpYoloSegment):
             b.addFloat32(conf)
             if len(polygon) == 0:
                 continue
-            for c in object_position(depth, polygon, self.intrinsics, self.depth_erode,
-                                     self.min_depth_pixels) or ():
+            xyz = object_position(depth, polygon, self.intrinsics, self.depth_erode, self.min_depth_pixels)
+            for c in xyz or ():
                 b.addFloat32(c)
+            positions.append((cls, polygon, xyz))
         if bout.size() == 0:
             bout.addString('nothing')
         if self.rgb_stamp.isValid():
             self.output_positions_port.setEnvelope(self.rgb_stamp)
         self.output_positions_port.write()
+        return positions
+
+    def draw_position_labels(self, image, positions):
+        """Draws the position of every object under its box, in the color of its class, and the unit of the
+        coordinates in the bottom right corner of image."""
+        h, w = image.shape[:2]
+        # the legend first: the label of an object in the corner goes over it
+        legend = 'XYZ: camera frame, ' + self.depth_unit
+        tw, th = text_size([legend])
+        draw_text(image, [legend], origin=(max(w - tw - 5, 0), max(h - th - 5, 0)))
+        for cls, polygon, xyz in positions:
+            if xyz is None:
+                continue
+            x, y, bw, bh = cv2.boundingRect(np.round(polygon).astype(np.int32))
+            text = 'X {:.2f} Y {:.2f} Z {:.2f}'.format(*xyz)
+            tw, th = text_size([text])
+            # under the box, or inside it at its bottom if the box reaches the bottom of the image
+            ox = min(max(x, 0), max(w - tw, 0))
+            oy = min(y + bh, max(h - th, 0))
+            draw_text(image, [text], origin=(ox, oy), color=(0, 0, 0), background=self.color(cls))
 
     def depth_for(self, frame):
         """Depth image of the frame as a (height, width) float32 array, or None if there is no depth image
@@ -99,3 +132,11 @@ class YarpYoloSegmentPositions(YarpYoloSegment):
                     depth.shape[1], depth.shape[0], frame.shape[1], frame.shape[0]))
             return None
         return depth
+
+    def cmd_draw_positions(self, command, reply):
+        value = command.get(1).asString()
+        if value not in ('on', 'off'):
+            reply.addString('usage: draw_positions on|off')
+            return
+        self.draw_positions = value == 'on'
+        reply.addString('draw_positions: ' + value)

@@ -172,8 +172,14 @@ intrinsics (see [Camera intrinsics](#camera-intrinsics)): the module does not st
   their depth: the position is on the visible surface of the object, not its center. Sent only for the frames with a
   depth image (see [Depth passthrough](#depth-passthrough): with the RGBD sensor client, `output_depth_port` must be
   set), with the timestamp of the input image (port envelope).
+- output image: under the box of every object with a position, its `X Y Z` (2 decimals) in the color of its class,
+  and in the bottom right corner the unit of the coordinates (`XYZ: camera frame, m`); only for the frames with a
+  depth image
 - parameters: `depth_erode` (`5`, pixels: the masks are shrunk by it, to drop the background at their border;
-  `0` disables it), `min_depth_pixels` (`20`: an object with less pixels of valid depth has no position)
+  `0` disables it), `min_depth_pixels` (`20`: an object with less pixels of valid depth has no position),
+  `draw_positions` (`true`: the positions on the output image), `depth_unit` (`m`: the unit of the depth image,
+  shown in the corner of the output image; it does not scale the coordinates)
+- commands: `draw_positions on|off`
 
 ### Pose estimation (`pose`, e.g. `yolo26l-pose.pt`)
 Everything of the detection, plus:
