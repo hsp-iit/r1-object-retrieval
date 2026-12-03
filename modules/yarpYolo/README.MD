@@ -60,13 +60,19 @@ with port names that do not clash with the ones of the detection module.
 Task-specific parameters are listed in [Tasks](#tasks).
 
 ## Input images
-The images come from one of two sources:
+The images come from one of three sources:
 - the input image port (default `/yarpYolo/image:i`, parameter `input_image_port`), to connect to any
   image stream (e.g. a webcam or the `rgbImage:o` port of a camera);
 - an `RGBDSensor_nwc_yarp` client connected to an RGBD camera, if the configuration file has an
   `[RGBD_SENSOR_NWC]` group with its parameters (`remoteImagePort`, `localImagePort`, `ImageCarrier`, ...;
   `device` defaults to `RGBDSensor_nwc_yarp`): the module connects to the camera itself, and there is no input image port.
   See the commented example in [yarpYolo_R1.ini](../../app/yarpYolo/conf/yarpYolo_R1.ini).
+- a `FrameGrabber_nws_yarp` server, if the configuration file has a `[FRAME_GRABBER_NWC]` group with the parameters
+  of a `FrameGrabber_nwc_yarp` client: `remote` (the name of the server), `local` (the name of the input image port)
+  and `carrier` (default `fast_tcp`). The module connects to the server itself, and gets the camera intrinsics from it
+  (see [Camera intrinsics](#camera-intrinsics)); there is no depth image. The Python bindings of YARP cannot use a
+  `FrameGrabber_nwc_yarp` device, so the backend speaks its protocol: see
+  [FRAME_GRABBER_BINDINGS.md](imageBackend/FRAME_GRABBER_BINDINGS.md).
 
 In both cases the size of the images is the one of the camera: the output images take the size of the input ones.
 
@@ -87,9 +93,11 @@ The output images and the depth images are sent with the timestamps of the input
 The positions of the objects (`positions`, see [Tasks](#tasks)) need the intrinsics of the RGB camera, with the depth image registered to
 the RGB one (same size, pixel by pixel; e.g. a RealSense with the depth aligned to the color stream):
 - with the RGBD sensor client, they are asked to the camera (`getRgbIntrinsicParamRPC` on `remoteRpcPort`);
+- with the frame grabber, they are asked to the server (`getRgbIntrinsicParamRPC` on `<remote>/rpc`), but there is
+  no depth image: the positions are not available;
 - with the input image port, there is no way to get them: set them in the configuration file.
 
-An `[RGB_INTRINSICS]` group, with either source, sets them (and the camera is not asked):
+An `[RGB_INTRINSICS]` group, with any source, sets them (and the camera is not asked):
 ```ini
 [RGB_INTRINSICS]
 focalLengthX    600.0
