@@ -1,7 +1,7 @@
 import yarp
 
 from .abstractBackend import AbstractBackend, Frame, Intrinsics
-from .backendUtils import intrinsics_from_rf
+from .backendUtils import intrinsics_from_rf, open_port
 from .typedFrames import YarpFrame
 from .imgBackendExceptions import WrongFrameTypeError, FrameNotAvailableError, InputNotInitializedError, OutputNotInitializedError
 
@@ -10,6 +10,8 @@ class RGBStreamBackend(AbstractBackend):
     def __init__(self, ownerName: str):
         self._input_image_port = None
         self._output_image_port = None
+        # passthrough of the input image, if output_orig_image_port is set
+        self._output_orig_port = None
         self._ownerName = ownerName
         self._intrinsics = None
 
@@ -32,7 +34,12 @@ class RGBStreamBackend(AbstractBackend):
         if not self._output_image_port.open(port_name):
             print(f"Failed to open output image port {port_name}")
             self._output_image_port = None
-        return self._output_image_port is not None
+            return False
+        if rf.check('output_orig_image_port'):
+            self._output_orig_port = open_port(yarp.Port(), rf, 'output_orig_image_port',
+                                               self._ownerName + '/orig_image:o')
+            return self._output_orig_port is not None
+        return True
 
     def get_images(self) -> Frame | None:
         if self._input_image_port is None:
@@ -54,6 +61,13 @@ class RGBStreamBackend(AbstractBackend):
         if not isinstance(img, yarp.ImageRgb):
             raise WrongFrameTypeError("Expected a yarp.ImageRgb for sending results")
         stamp = results.stamp
+        # the input image first: a reader of image:o finds the one with its stamp already sent
+        if self._output_orig_port is not None and results.orig_rgb is not None:
+            if not isinstance(results.orig_rgb, yarp.ImageRgb):
+                raise WrongFrameTypeError("Expected a yarp.ImageRgb as input image")
+            # always set: a Port keeps the last envelope, an invalid stamp must not reuse an old one
+            self._output_orig_port.setEnvelope(stamp if stamp is not None else yarp.Stamp())
+            self._output_orig_port.write(results.orig_rgb)
         if stamp is not None and stamp.isValid():
             self._output_image_port.setEnvelope(stamp)
         self._output_image_port.write(img)
@@ -66,4 +80,7 @@ class RGBStreamBackend(AbstractBackend):
         if self._output_image_port is not None:
             self._output_image_port.close()
             self._output_image_port = None
+        if self._output_orig_port is not None:
+            self._output_orig_port.close()
+            self._output_orig_port = None
         return True

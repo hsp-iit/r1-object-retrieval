@@ -105,8 +105,9 @@ class YarpYoloBase(yarp.RFModule):
         self._ports = []
         # source of the input images and destination of the output image (see configure)
         self.backend = None
-        # stamp of the last input image (invalid if its source does not set it)
+        # stamp of the last input image: the one of its source, or one of the module if the source has none
         self.rgb_stamp = yarp.Stamp()
+        self._own_stamp = yarp.Stamp()
         # depth image (yarp.ImageFloat, registered to the RGB one) of the frame in process(), or None
         self.depth_image = None
         # intrinsics of the RGB camera (imageBackend Intrinsics), or None if unknown
@@ -227,7 +228,7 @@ class YarpYoloBase(yarp.RFModule):
             return True   # no new image yet
         except InputNotInitializedError:
             return False  # input closed (interruptModule)
-        self.rgb_stamp = in_frame.stamp
+        self.rgb_stamp = self.frame_stamp(in_frame.stamp)
         # owned by the backend as in_frame.rgb: valid until its next read, i.e. during process()
         self.depth_image = in_frame.depth
         # the backend owns in_frame.rgb until its next read: the inference works on a copy
@@ -243,10 +244,19 @@ class YarpYoloBase(yarp.RFModule):
             self._out_buf_array[:, :] = self.process(result, frame)
             self._frame_count += 1
         # the stamp of the input image lets a reader pair the output with other streams (e.g. the depth);
-        # the depth image of the input frame, if any, is forwarded by the backend (depth passthrough)
-        self.backend.send_results(YarpFrame(rgb=self._out_buf_image, stamp=in_frame.stamp,
+        # the input image (unchanged: process() draws on the copy) and the depth image of the input frame,
+        # if any, are forwarded by the backend (passthrough)
+        self.backend.send_results(YarpFrame(rgb=self._out_buf_image, stamp=self.rgb_stamp, orig_rgb=in_frame.rgb,
                                             depth=in_frame.depth, depth_stamp=in_frame.depth_stamp))
         return True
+
+    def frame_stamp(self, stamp):
+        """Stamp of the outputs of a frame: the one of the input image, or, if its source does not set it,
+        a new one of the module, so that the outputs of the same frame can always be paired."""
+        if stamp is not None and stamp.isValid():
+            return stamp
+        self._own_stamp.update()
+        return yarp.Stamp(self._own_stamp.getCount(), self._own_stamp.getTime())
 
     # ---------------------------------------------------------------- RPC
 

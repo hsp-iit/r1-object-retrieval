@@ -9,6 +9,7 @@ class Frame:
     stamp: Any
     depth: Any | None = None
     depth_stamp: Any | None = None
+    orig_rgb: Any | None = None   # to send_results(): the input image, unprocessed (passthrough)
 
 
 @dataclass(frozen=True)

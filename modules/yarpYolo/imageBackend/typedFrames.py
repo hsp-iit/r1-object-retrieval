@@ -10,3 +10,4 @@ class YarpFrame(Frame):
     stamp: yarp.Stamp
     depth: yarp.ImageFloat | None = None
     depth_stamp: yarp.Stamp | None = None
+    orig_rgb: yarp.ImageRgb | None = None

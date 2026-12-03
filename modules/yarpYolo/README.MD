@@ -74,7 +74,20 @@ The images come from one of three sources:
   `FrameGrabber_nwc_yarp` device, so the backend speaks its protocol: see
   [FRAME_GRABBER_BINDINGS.md](imageBackend/FRAME_GRABBER_BINDINGS.md).
 
-In both cases the size of the images is the one of the camera: the output images take the size of the input ones.
+In all cases the size of the images is the one of the camera: the output images take the size of the input ones.
+
+### Timestamps
+All the outputs of a processed frame (the output image, the passthrough images, and the bottles of the tasks that
+send one with a timestamp) are sent with the same timestamp (port envelope): the one of the input image, or, if its
+source does not set it, one of the module (a counter and the time when the image is read). A reader pairs the
+outputs of the same frame by equal timestamps.
+
+### Input image passthrough
+With any task and image source, the input image of each processed frame, unprocessed, can be forwarded on
+`/yarpYolo/orig_image:o` (parameter `output_orig_image_port`, `ImageRgb`; the passthrough is enabled if it is set),
+to compare the output image with it. It is sent before the output image, with its timestamp (see
+[Timestamps](#timestamps)): a reader of `image:o` finds the input image of the same frame already sent. Only the
+processed frames are forwarded, so a reader gets the input images at the rate of the module, not of the camera.
 
 ### Depth passthrough
 With any task, the depth image of the camera can be forwarded on `/yarpYolo/orig_depth:o` (parameter
@@ -87,7 +100,8 @@ With any task, the depth image of the camera can be forwarded on `/yarpYolo/orig
 A depth image is forwarded only if its timestamp differs from the one of the RGB image by at most `max_rgbd_time_diff`
 seconds (default `0.02`; `0` disables the check, which is also skipped if a stream has no timestamps): the two streams
 arrive separately, so the last depth image received can be from another frame.
-The output images and the depth images are sent with the timestamps of the input ones (port envelope), to pair them.
+The depth images are sent with their own timestamps, the output images with the ones of the input images
+(see [Timestamps](#timestamps)).
 
 ### Camera intrinsics
 The positions of the objects (`positions`, see [Tasks](#tasks)) need the intrinsics of the RGB camera, with the depth image registered to
