@@ -11,6 +11,15 @@ class Frame:
     depth_stamp: Any | None = None
 
 
+@dataclass(frozen=True)
+class Intrinsics:
+    """Pinhole intrinsics of the RGB camera, in pixels: focal lengths fx, fy and principal point cx, cy."""
+    fx: float
+    fy: float
+    cx: float
+    cy: float
+
+
 class AbstractBackend(ABC):
     """Abstract base class for image backends."""
 
@@ -38,3 +47,8 @@ class AbstractBackend(ABC):
     def close(self) -> bool:
         """Closes the input and output modules and performs any necessary cleanup."""
         pass
+
+    def get_intrinsics(self) -> Intrinsics | None:
+        """Intrinsics of the RGB camera (the depth image is registered to it), or None if unknown.
+        Valid after initialize_inputs()."""
+        return None

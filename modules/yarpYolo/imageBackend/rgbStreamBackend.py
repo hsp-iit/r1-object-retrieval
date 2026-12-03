@@ -1,6 +1,7 @@
 import yarp
 
-from .abstractBackend import AbstractBackend, Frame
+from .abstractBackend import AbstractBackend, Frame, Intrinsics
+from .backendUtils import intrinsics_from_rf
 from .typedFrames import YarpFrame
 from .imgBackendExceptions import WrongFrameTypeError, FrameNotAvailableError, InputNotInitializedError, OutputNotInitializedError
 
@@ -10,7 +11,7 @@ class RGBStreamBackend(AbstractBackend):
         self._input_image_port = None
         self._output_image_port = None
         self._ownerName = ownerName
-
+        self._intrinsics = None
 
     def initialize_inputs(self, rf) -> bool:
         port_name = rf.check('input_image_port', yarp.Value(self._ownerName + '/image:i')).asString()
@@ -18,7 +19,12 @@ class RGBStreamBackend(AbstractBackend):
         if not self._input_image_port.open(port_name):
             print(f"Failed to open input image port {port_name}")
             self._input_image_port = None
+        # the input ports do not carry the intrinsics: from the configuration, if any
+        self._intrinsics = intrinsics_from_rf(rf)
         return self._input_image_port is not None
+
+    def get_intrinsics(self) -> Intrinsics | None:
+        return self._intrinsics
 
     def initialize_outputs(self, rf) -> bool:
         port_name = rf.check('output_image_port', yarp.Value(self._ownerName + '/image:o')).asString()

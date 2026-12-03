@@ -4,7 +4,7 @@ from .abstractBackend import Frame
 from .rgbStreamBackend import RGBStreamBackend
 from .rgbdStreamBackend import send_depth
 from .typedFrames import YarpFrame
-from .backendUtils import open_port, DepthSync
+from .backendUtils import open_port, DepthSync, intrinsics_from_rf, query_rgb_intrinsics
 from .imgBackendExceptions import FrameNotAvailableError, InputNotInitializedError, OutputNotInitializedError
 
 
@@ -56,6 +56,11 @@ class RGBDClientBackend(RGBStreamBackend):
             return False
         if self._with_depth:
             self._sync = DepthSync.from_rf(rf)
+        # [RGB_INTRINSICS] of the configuration, if any, otherwise the ones of the camera
+        self._intrinsics = intrinsics_from_rf(rf)
+        if self._intrinsics is None and prop.check('remoteRpcPort'):
+            self._intrinsics = query_rgb_intrinsics(prop.find('remoteRpcPort').asString(),
+                                                    self._ownerName + '/intrinsics/rpc')
         print(f"Input images from the RGBD sensor client {prop.find('remoteImagePort').toString()}")
         return True
 
