@@ -3,6 +3,7 @@
 from .base import YarpYoloBase, load_model
 from .detect import YarpYoloDetect
 from .segment import YarpYoloSegment
+from .segment_positions import YarpYoloSegmentPositions
 from .pose import YarpYoloPose
 from .obb import YarpYoloObb
 from .classify import YarpYoloClassify
@@ -18,4 +19,9 @@ MODULES = {
     'classify': YarpYoloClassify,
     'semantic': YarpYoloSemantic,
     'depth': YarpYoloDepth,
+}
+
+# model.task -> module class with the positions of the objects (parameter 'positions')
+POSITION_MODULES = {
+    'segment': YarpYoloSegmentPositions,
 }

@@ -1,7 +1,7 @@
 import sys
 import yarp
 
-from yarpyolo import MODULES, load_model
+from yarpyolo import MODULES, POSITION_MODULES, load_model
 from yarpyolo.base import get
 
 # Initialise YARP
@@ -33,10 +33,17 @@ def main():
     if task not in MODULES:
         print('Task \'{:s}\' not supported. Supported tasks: {:s}'.format(task, ', '.join(MODULES)))
         return 1
-    print('Task: {:s}'.format(task))
+    module_class = MODULES[task]
+    # 'positions': the module of the task that computes the positions of the objects in the camera frame
+    if get(rf, 'positions', False):
+        if task not in POSITION_MODULES:
+            print('positions is supported only for the tasks: {:s}'.format(', '.join(POSITION_MODULES)))
+            return 1
+        module_class = POSITION_MODULES[task]
+    print('Task: {:s} ({:s})'.format(task, module_class.__name__))
 
     # Run module
-    ap = MODULES[task](model, model_path)
+    ap = module_class(model, model_path)
     try:
         ap.runModule(rf)
     finally:

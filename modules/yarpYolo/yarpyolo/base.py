@@ -106,6 +106,10 @@ class YarpYoloBase(yarp.RFModule):
         self.backend = None
         # stamp of the last input image (invalid if its source does not set it)
         self.rgb_stamp = yarp.Stamp()
+        # depth image (yarp.ImageFloat, registered to the RGB one) of the frame in process(), or None
+        self.depth_image = None
+        # intrinsics of the RGB camera (imageBackend Intrinsics), or None if unknown
+        self.intrinsics = None
         # name -> (method name, help line), from the base class to the most derived one
         self._commands = {}
         for klass in reversed(type(self).__mro__):
@@ -147,6 +151,8 @@ class YarpYoloBase(yarp.RFModule):
         print('Image backend: {:s}'.format(type(self.backend).__name__))
         if not self.backend.initialize_inputs(rf) or not self.backend.initialize_outputs(rf):
             return False
+        self.intrinsics = self.backend.get_intrinsics()
+        print('Camera intrinsics: {}'.format(self.intrinsics if self.intrinsics is not None else 'unknown'))
         try:
             if not self.open_ports(rf):
                 return False
@@ -217,6 +223,8 @@ class YarpYoloBase(yarp.RFModule):
         except InputNotInitializedError:
             return False  # input closed (interruptModule)
         self.rgb_stamp = in_frame.stamp
+        # owned by the backend as in_frame.rgb: valid until its next read, i.e. during process()
+        self.depth_image = in_frame.depth
         # the backend owns in_frame.rgb until its next read: the inference works on a copy
         self._in_buf_image.copy(in_frame.rgb)
         self.resize_buffers(self._in_buf_image.width(), self._in_buf_image.height())
