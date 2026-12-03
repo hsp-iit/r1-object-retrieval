@@ -1,4 +1,7 @@
-"""Common part of the yarpYolo modules: model loading, image ports, update loop and RPC commands.
+"""Common part of the yarpYolo modules: model loading, update loop and RPC commands.
+
+The input images and the output image go through an image backend (see imageBackend), chosen by the
+configuration: input port, input ports with depth passthrough, or RGBD sensor client.
 
 A task-specific module derives from YarpYoloBase and:
 - opens its extra ports in open_ports(), with open_port() so that they are closed on exit;
@@ -14,6 +17,11 @@ import cv2
 import yarp
 import torch
 from ultralytics import YOLO
+from ultralytics.cfg import DEFAULT_CFG_DICT
+
+from imageBackend.backendFactory import make_backend
+from imageBackend.typedFrames import YarpFrame
+from imageBackend.imgBackendExceptions import FrameNotAvailableError, InputNotInitializedError
 
 
 def as_numpy(img, channels=3, dtype=np.uint8):
@@ -95,14 +103,15 @@ class YarpYoloBase(yarp.RFModule):
         self.model = model
         self.model_path = model_path
         self._ports = []
-        # RGBD sensor client (see open_input)
-        self.rgbd = None
-        self._rgbd_driver = None
-        # set by a task (in open_ports) that uses the depth images of the RGBD sensor client:
-        # then each frame is read with its depth image, in rgbd_depth (see read_input)
-        self.need_depth = False
-        # stamp of the last input image (invalid if its source does not set it)
+        # source of the input images and destination of the output image (see configure)
+        self.backend = None
+        # stamp of the last input image: the one of its source, or one of the module if the source has none
         self.rgb_stamp = yarp.Stamp()
+        self._own_stamp = yarp.Stamp()
+        # depth image (yarp.ImageFloat, registered to the RGB one) of the frame in process(), or None
+        self.depth_image = None
+        # intrinsics of the RGB camera (imageBackend Intrinsics), or None if unknown
+        self.intrinsics = None
         # name -> (method name, help line), from the base class to the most derived one
         self._commands = {}
         for klass in reversed(type(self).__mro__):
@@ -140,10 +149,13 @@ class YarpYoloBase(yarp.RFModule):
         self._out_buf_image = yarp.ImageRgb()
         self._out_buf_array = None
 
+        self.backend = make_backend(rf, self.name)
+        print('Image backend: {:s}'.format(type(self.backend).__name__))
+        if not self.backend.initialize_inputs(rf) or not self.backend.initialize_outputs(rf):
+            return False
+        self.intrinsics = self.backend.get_intrinsics()
+        print('Camera intrinsics: {}'.format(self.intrinsics if self.intrinsics is not None else 'unknown'))
         try:
-            if not self.open_input(rf):
-                return False
-            self._output_image_port = self.open_port(yarp.Port(), rf, 'output_image_port', '/image:o')
             if not self.open_ports(rf):
                 return False
             # last: no command is received before the module is configured
@@ -163,34 +175,6 @@ class YarpYoloBase(yarp.RFModule):
         self._ports.append(port)
         return port
 
-    def open_input(self, rf):
-        """Opens the source of the input images: the RGBDSensor_nwc_yarp client configured in the
-        [RGBD_SENSOR_NWC] group if there is one (self.rgbd is its IRGBDSensor), otherwise the
-        input image port (self.rgbd is None)."""
-        if not rf.check('RGBD_SENSOR_NWC'):
-            self._input_image_port = self.open_port(yarp.BufferedPortImageRgb(), rf, 'input_image_port', '/image:i')
-            return True
-        # the parameters of RGBDSensor_nwc_yarp: localImagePort, remoteImagePort, ImageCarrier, ...
-        prop = yarp.Property(rf.findGroup('RGBD_SENSOR_NWC').tail().toString())
-        if not prop.check('device'):
-            prop.put('device', 'RGBDSensor_nwc_yarp')
-        self._rgbd_driver = yarp.PolyDriver()
-        if not self._rgbd_driver.open(prop):
-            print('Cannot open the RGBD sensor client: check the [RGBD_SENSOR_NWC] group')
-            return False
-        self.rgbd = self._rgbd_driver.viewIRGBDSensor()
-        if self.rgbd is None:
-            print('The device of [RGBD_SENSOR_NWC] has no IRGBDSensor interface')
-            return False
-        self._rgbd_frame = yarp.FlexImage()
-        self.rgbd_depth = yarp.ImageFloat()
-        self.rgbd_depth_stamp = yarp.Stamp()
-        # (count, time) of the stamp of the last processed RGB frame: the client returns the last
-        # frame received, so the same frame can be read more than once
-        self._last_rgbd_stamp = None
-        print('Input images from the RGBD sensor client {:s}'.format(prop.find('remoteImagePort').toString()))
-        return True
-
     def open_ports(self, rf):
         """Hook: opens the task-specific ports and reads the task-specific parameters."""
         return True
@@ -200,8 +184,8 @@ class YarpYoloBase(yarp.RFModule):
         # configure() may have failed before opening all the ports
         for port in self._ports:
             port.close()
-        if self._rgbd_driver is not None and self._rgbd_driver.isValid():
-            self._rgbd_driver.close()
+        if self.backend is not None:
+            self.backend.close()
         return True
 
     def getPeriod(self):
@@ -215,48 +199,17 @@ class YarpYoloBase(yarp.RFModule):
         if self.imgsz > 0:
             kwargs['imgsz'] = self.imgsz
         if self.half:
-            kwargs['half'] = True
+            # 'half' is deprecated since 'quantize' (16: FP16), which older versions do not have
+            if 'quantize' in DEFAULT_CFG_DICT:
+                kwargs['quantize'] = 16
+            else:
+                kwargs['half'] = True
         return kwargs
 
     def process(self, result, frame):
         """Hook: publishes result (an ultralytics Results) and returns the image to stream,
         an RGB numpy array of the size of frame (frame itself can be modified)."""
         raise NotImplementedError
-
-    def __additional_read__(self):
-        """Hook: performs additional reading operations before the main update loop."""
-        return None
-
-    def __additional_write__(self, additional):
-        """Hook: performs additional writing operations after the main update loop."""
-        return True
-
-    def read_input(self):
-        """Copies the next input image in self._in_buf_image, and its stamp in self.rgb_stamp.
-        With the RGBD sensor client and need_depth, reads also the depth image, in self.rgbd_depth
-        (stamp in self.rgbd_depth_stamp): getImages() gives the last image received on each stream,
-        so the two can be from different frames (see YarpYoloDetect.depth_in_sync).
-        Returns False if the input port is closed, None if no new image is available (RGBD sensor
-        client), True otherwise."""
-        if self.rgbd is None:
-            received_image = self._input_image_port.read()
-            if received_image is None:  # port closed
-                return False
-            self._input_image_port.getEnvelope(self.rgb_stamp)
-            self._in_buf_image.copy(received_image)
-            return True
-        if self.need_depth:
-            ok = self.rgbd.getImages(self._rgbd_frame, self.rgbd_depth, self.rgb_stamp, self.rgbd_depth_stamp)
-        else:
-            ok = self.rgbd.getRgbImage(self._rgbd_frame, self.rgb_stamp)
-        if not ok:
-            return None  # no image received yet (with need_depth: on one of the two streams)
-        stamp = (self.rgb_stamp.getCount(), self.rgb_stamp.getTime())
-        if self.rgb_stamp.isValid() and stamp == self._last_rgbd_stamp:
-            return None  # already processed
-        self._last_rgbd_stamp = stamp
-        self._in_buf_image.copy(self._rgbd_frame)
-        return True
 
     def resize_buffers(self, width, height):
         """Sizes the output image as the input one: on the first frame, or if the camera changes resolution."""
@@ -269,12 +222,17 @@ class YarpYoloBase(yarp.RFModule):
         self._out_buf_array = as_numpy(self._out_buf_image)
 
     def updateModule(self):
-        ok = self.read_input()
-        if ok is False:
-            return False
-        if ok is None:
-            return True
-        additional = self.__additional_read__()
+        try:
+            in_frame = self.backend.get_images()
+        except FrameNotAvailableError:
+            return True   # no new image yet
+        except InputNotInitializedError:
+            return False  # input closed (interruptModule)
+        self.rgb_stamp = self.frame_stamp(in_frame.stamp)
+        # owned by the backend as in_frame.rgb: valid until its next read, i.e. during process()
+        self.depth_image = in_frame.depth
+        # the backend owns in_frame.rgb until its next read: the inference works on a copy
+        self._in_buf_image.copy(in_frame.rgb)
         self.resize_buffers(self._in_buf_image.width(), self._in_buf_image.height())
         frame = as_numpy(self._in_buf_image)
         if self.paused:
@@ -285,13 +243,20 @@ class YarpYoloBase(yarp.RFModule):
             result = self.model.predict(img, **self.predict_kwargs())[0]
             self._out_buf_array[:, :] = self.process(result, frame)
             self._frame_count += 1
-        # the stamp of the input image: lets a reader pair the output with other streams (e.g. the depth)
-        if self.rgb_stamp.isValid():
-            self._output_image_port.setEnvelope(self.rgb_stamp)
-        self._output_image_port.write(self._out_buf_image)
-        if not self.__additional_write__(additional):
-            return False
+        # the stamp of the input image lets a reader pair the output with other streams (e.g. the depth);
+        # the input image (unchanged: process() draws on the copy) and the depth image of the input frame,
+        # if any, are forwarded by the backend (passthrough)
+        self.backend.send_results(YarpFrame(rgb=self._out_buf_image, stamp=self.rgb_stamp, orig_rgb=in_frame.rgb,
+                                            depth=in_frame.depth, depth_stamp=in_frame.depth_stamp))
         return True
+
+    def frame_stamp(self, stamp):
+        """Stamp of the outputs of a frame: the one of the input image, or, if its source does not set it,
+        a new one of the module, so that the outputs of the same frame can always be paired."""
+        if stamp is not None and stamp.isValid():
+            return stamp
+        self._own_stamp.update()
+        return yarp.Stamp(self._own_stamp.getCount(), self._own_stamp.getTime())
 
     # ---------------------------------------------------------------- RPC
 

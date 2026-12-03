@@ -53,21 +53,76 @@ with port names that do not clash with the ones of the detection module.
 | `where_timeout`    | `5.0`                       | seconds the `where` (and `is`) command waits for a new image |
 | `period`           | `0.035`                     | module period [s] |
 | `task`             | the task of the model       | if set, the module refuses to start if the model is for another task |
+| `positions`        | `false`                     | also the positions of the objects in the camera frame (segmentation only, see [Tasks](#tasks)) |
 | `name`             | `/yarpYolo`                 | prefix of the default port names |
 | `command_port`, `input_image_port`, `output_image_port` | see below | port names; each task has also its own ports |
 
 Task-specific parameters are listed in [Tasks](#tasks).
 
 ## Input images
-The images come from one of two sources:
+The images come from one of three sources:
 - the input image port (default `/yarpYolo/image:i`, parameter `input_image_port`), to connect to any
   image stream (e.g. a webcam or the `rgbImage:o` port of a camera);
 - an `RGBDSensor_nwc_yarp` client connected to an RGBD camera, if the configuration file has an
   `[RGBD_SENSOR_NWC]` group with its parameters (`remoteImagePort`, `localImagePort`, `ImageCarrier`, ...;
   `device` defaults to `RGBDSensor_nwc_yarp`): the module connects to the camera itself, and there is no input image port.
   See the commented example in [yarpYolo_R1.ini](../../app/yarpYolo/conf/yarpYolo_R1.ini).
+- a `FrameGrabber_nws_yarp` server, if the configuration file has a `[FRAME_GRABBER_NWC]` group with the parameters
+  of a `FrameGrabber_nwc_yarp` client: `remote` (the name of the server), `local` (the name of the input image port)
+  and `carrier` (default `fast_tcp`). The module connects to the server itself, and gets the camera intrinsics from it
+  (see [Camera intrinsics](#camera-intrinsics)); there is no depth image. The Python bindings of YARP cannot use a
+  `FrameGrabber_nwc_yarp` device, so the backend speaks its protocol: see
+  [FRAME_GRABBER_BINDINGS.md](imageBackend/FRAME_GRABBER_BINDINGS.md).
 
-In both cases the size of the images is the one of the camera: the output images take the size of the input ones.
+In all cases the size of the images is the one of the camera: the output images take the size of the input ones.
+
+### Timestamps
+All the outputs of a processed frame (the output image, the passthrough images, and the bottles of the tasks that
+send one with a timestamp) are sent with the same timestamp (port envelope): the one of the input image, or, if its
+source does not set it, one of the module (a counter and the time when the image is read). A reader pairs the
+outputs of the same frame by equal timestamps.
+
+### Input image passthrough
+With any task and image source, the input image of each processed frame, unprocessed, can be forwarded on
+`/yarpYolo/orig_image:o` (parameter `output_orig_image_port`, `ImageRgb`; the passthrough is enabled if it is set),
+to compare the output image with it. It is sent before the output image, with its timestamp (see
+[Timestamps](#timestamps)): a reader of `image:o` finds the input image of the same frame already sent. Only the
+processed frames are forwarded, so a reader gets the input images at the rate of the module, not of the camera.
+
+### Depth passthrough
+With any task, the depth image of the camera can be forwarded on `/yarpYolo/orig_depth:o` (parameter
+`output_depth_port`, `ImageFloat`) with each processed frame (if a new one arrived):
+- with the input image port, it is read from `/yarpYolo/orig_depth:i` (parameter `input_depth_port`), and the
+  passthrough is enabled if `input_depth_port` is set;
+- with the RGBD sensor client, it is read from the client together with the RGB image (`getImages()`), and the
+  passthrough is enabled if `output_depth_port` is set.
+
+A depth image is forwarded only if its timestamp differs from the one of the RGB image by at most `max_rgbd_time_diff`
+seconds (default `0.02`; `0` disables the check, which is also skipped if a stream has no timestamps): the two streams
+arrive separately, so the last depth image received can be from another frame.
+The depth images are sent with their own timestamps, the output images with the ones of the input images
+(see [Timestamps](#timestamps)).
+
+### Camera intrinsics
+The positions of the objects (`positions`, see [Tasks](#tasks)) need the intrinsics of the RGB camera, with the depth image registered to
+the RGB one (same size, pixel by pixel; e.g. a RealSense with the depth aligned to the color stream):
+- with the RGBD sensor client, they are asked to the camera (`getRgbIntrinsicParamRPC` on `remoteRpcPort`);
+- with the frame grabber, they are asked to the server (`getRgbIntrinsicParamRPC` on `<remote>/rpc`), but there is
+  no depth image: the positions are not available;
+- with the input image port, there is no way to get them: set them in the configuration file.
+
+An `[RGB_INTRINSICS]` group, with any source, sets them (and the camera is not asked):
+```ini
+[RGB_INTRINSICS]
+focalLengthX    600.0
+focalLengthY    600.0
+principalPointX 320.0
+principalPointY 240.0
+```
+They must be the ones of the resolution of the images. Lens distortion is not taken into account.
+
+The input and output of the images are implemented by the image backends in [imageBackend](imageBackend/), one
+per source, chosen by the configuration (`make_backend()` in [backendFactory.py](imageBackend/backendFactory.py)).
 
 ## Usage
 Every task module has these ports:
@@ -93,23 +148,32 @@ Port names below use the default prefix `/yarpYolo` (parameter `name`).
   - `detect`: restore the default situation, detecting all the objects in the input image
   - `label <something>`: highlights all the occurrencies of "something" in the input image
   - `where <something>`: returns if "something" is found in the next processed image
-- depth passthrough: the depth image of the camera, forwarded on `/yarpYolo/orig_depth:o` (parameter
-  `output_depth_port`) with each processed frame (if a new one arrived). With the input image port it is read from
-  `/yarpYolo/orig_depth:i` (parameter `input_depth_port`, `ImageFloat`), and the passthrough is enabled if
-  `input_depth_port` is set; with the RGBD sensor client it is read from the client together with the RGB image
-  (`getImages()`), and enabled if `output_depth_port` is set.
-  A depth image is forwarded only if its timestamp differs from the one of the RGB image by at most `max_rgbd_time_diff`
-  seconds (default `0.02`; `0` disables the check, which is also skipped if a stream has no timestamps): the two streams
-  arrive on separate ports, so the last depth image received can be from another frame.
-  The output images and the depth images are sent with the timestamps of the input ones (port envelope), to pair them.
 
 ### Instance segmentation (`segment`, e.g. `yolo26l-seg.pt`)
 Everything of the detection, plus:
 - port `/yarpYolo/mask:o` (parameter `mask_port`): `ImageMono` of the size of the input image, 0 on the background.
   With `mask_mode instance` (default), the pixels of an object are its index + 1 in `where_coords:o`; with
   `mask_mode class`, its class index + 1. Values over 255 are saturated. Where objects overlap, the later one wins.
+- port `/yarpYolo/polygons:o` (parameter `polygons_port`): the contour of the mask of every object, in the order of
+  `where_coords:o`, `(<label> <confidence> (<x> <y>) ...)`, in pixels of the input image (an object whose mask is
+  too small for a contour has no points); or `nothing`. Sent with the timestamp of the input image (port envelope),
+  to pair it with other streams (e.g. the depth images).
 - parameters: `mask_mode` (`instance`), `mask_alpha` (`0.5`, opacity of the masks on the output image)
 - commands: `mask_mode instance|class`
+
+### Instance segmentation with positions (`segment` and `positions`)
+With the `positions` parameter (e.g. `--positions`), a segmentation model runs `YarpYoloSegmentPositions`: everything
+of the segmentation, plus the position of every object, from its mask and the depth image. It needs the camera
+intrinsics (see [Camera intrinsics](#camera-intrinsics)): the module does not start without them.
+- port `/yarpYolo/positions:o` (parameter `positions_port`): the position of every object in the optical frame of the camera
+  (ROS convention: X right, Y down, Z forward, in the unit of the depth image, metres for RealSense cameras), in the
+  order of `where_coords:o`, `(<label> <confidence> <X> <Y> <Z>)`, or `(<label> <confidence>)` if the object has too
+  few pixels of valid depth; or `nothing`. Each coordinate is the median of the ones of the pixels of the mask, with
+  their depth: the position is on the visible surface of the object, not its center. Sent only for the frames with a
+  depth image (see [Depth passthrough](#depth-passthrough): with the RGBD sensor client, `output_depth_port` must be
+  set), with the timestamp of the input image (port envelope).
+- parameters: `depth_erode` (`5`, pixels: the masks are shrunk by it, to drop the background at their border;
+  `0` disables it), `min_depth_pixels` (`20`: an object with less pixels of valid depth has no position)
 
 ### Pose estimation (`pose`, e.g. `yolo26l-pose.pt`)
 Everything of the detection, plus:
@@ -166,9 +230,12 @@ The released models are trained at `imgsz 768`, and predict the metric depth.
 - [detect.py](yarpyolo/detect.py): `YarpYoloDetect`, object detection;
 - [segment.py](yarpyolo/segment.py), [pose.py](yarpyolo/pose.py), [obb.py](yarpyolo/obb.py): derived from
   `YarpYoloDetect`, so that their modules keep the detection port and commands;
+- [segment_positions.py](yarpyolo/segment_positions.py): `YarpYoloSegmentPositions`, derived from `YarpYoloSegment`,
+  run instead of it with `positions`;
 - [classify.py](yarpyolo/classify.py), [semantic.py](yarpyolo/semantic.py), [depth.py](yarpyolo/depth.py):
   `YarpYoloClassify`, `YarpYoloSemantic`, `YarpYoloDepth`.
 
 A task module derives from `YarpYoloBase` (or from another task module), opens its ports in `open_ports()`,
 publishes the inference result and draws it in `process()`, and adds its RPC commands to `COMMANDS`;
-it is then registered in `MODULES` in [yarpyolo/\_\_init\_\_.py](yarpyolo/__init__.py).
+it is then registered in `MODULES` in [yarpyolo/\_\_init\_\_.py](yarpyolo/__init__.py) (or in `POSITION_MODULES`,
+for the module of a task run with `positions`).

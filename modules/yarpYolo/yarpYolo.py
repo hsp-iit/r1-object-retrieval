@@ -1,7 +1,10 @@
 import sys
 import yarp
 
-from yarpyolo import MODULES, load_model
+# line by line also when stdout is a pipe (e.g. yarpmanager): otherwise the messages come out late and in blocks
+sys.stdout.reconfigure(line_buffering=True)
+
+from yarpyolo import MODULES, POSITION_MODULES, load_model
 from yarpyolo.base import get
 
 # Initialise YARP
@@ -10,16 +13,11 @@ yarp.Network.init()
 
 def main():
     rf = yarp.ResourceFinder()
-    rf.setVerbose(True)
     rf.setDefaultContext("yarpYolo")
-    conffile = rf.find("from").asString()
-    if not conffile:
-        print('Using default conf file')
-        rf.setDefaultConfigFile('yarpYolo_R1.ini')
-    else:
-        rf.setDefaultConfigFile(rf.find("from").asString())
-
+    # --from on the command line takes the place of the default
+    rf.setDefaultConfigFile('yarpYolo_R1.ini')
     rf.configure(sys.argv)
+    print('Configuration file: {:s}'.format(rf.find('from').asString() or 'none found'))
 
     model, model_path = load_model(rf)
     if model is None:
@@ -33,10 +31,17 @@ def main():
     if task not in MODULES:
         print('Task \'{:s}\' not supported. Supported tasks: {:s}'.format(task, ', '.join(MODULES)))
         return 1
-    print('Task: {:s}'.format(task))
+    module_class = MODULES[task]
+    # 'positions': the module of the task that computes the positions of the objects in the camera frame
+    if get(rf, 'positions', False):
+        if task not in POSITION_MODULES:
+            print('positions is supported only for the tasks: {:s}'.format(', '.join(POSITION_MODULES)))
+            return 1
+        module_class = POSITION_MODULES[task]
+    print('Task: {:s} ({:s})'.format(task, module_class.__name__))
 
     # Run module
-    ap = MODULES[task](model, model_path)
+    ap = module_class(model, model_path)
     try:
         ap.runModule(rf)
     finally:
