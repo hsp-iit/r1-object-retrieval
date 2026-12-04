@@ -54,6 +54,7 @@ with port names that do not clash with the ones of the detection module.
 | `period`           | `0.035`                     | module period [s] |
 | `task`             | the task of the model       | if set, the module refuses to start if the model is for another task |
 | `positions`        | `false`                     | also the positions of the objects in the camera frame (segmentation only, see [Tasks](#tasks)) |
+| `[RGBD_NWS]` group | none                        | serve the input images and the estimated depth as an RGBD camera (depth only, see [Tasks](#tasks)) |
 | `name`             | `/yarpYolo`                 | prefix of the default port names |
 | `command_port`, `input_image_port`, `output_image_port` | see below | port names; each task has also its own ports |
 
@@ -120,6 +121,10 @@ principalPointX 320.0
 principalPointY 240.0
 ```
 They must be the ones of the resolution of the images. Lens distortion is not taken into account.
+
+The depth estimation served as an RGBD camera ([RGBD_NWS]) also takes defaults: a `[DEFAULT_RGB_INTRINSICS]` group, with
+the same keys, is used only if the image source gives no intrinsics (see
+[Depth estimation served as an RGBD camera](#depth-estimation-served-as-an-rgbd-camera-depth-and-rgbd_nws)).
 
 The input and output of the images are implemented by the image backends in [imageBackend](imageBackend/), one
 per source, chosen by the configuration (`make_backend()` in [backendFactory.py](imageBackend/backendFactory.py)).
@@ -212,12 +217,65 @@ The released models are trained at `imgsz 768`, and predict the metric depth.
   pixel in meters
 - the output image port streams the colored depth (or the input image blended with it, see `depth_alpha`)
 - parameters: `colormap` (`jet`, `inferno` or `spectral`), `depth_mode` (`disparity`: colors linear in 1/depth,
-  or `metric`), `depth_range` (`(<near> <far>)` in meters, default: from each image), `depth_alpha` (`1.0`)
+  or `metric`), `depth_range` (`(<near> <far>)` in meters, default: from each image), `depth_alpha` (`1.0`),
+  `depth_scale` (`1.0`: factor applied to the depth of the model, see below), `where_timeout` (`5.0`: seconds
+  `calibrate_scale` waits for a new image)
 - commands:
   - `depth_at <u> <v> [<r>]`: depth of pixel (u, v) of the last processed image in meters; with `r`, median of the
     valid pixels within `r` pixels; `invalid` if there are none
   - `colormap jet|inferno|spectral`
   - `range <near> <far>`, `range auto`: depth range of the colormap
+  - `depth_scale [<s>]`: the current `depth_scale`, or sets it to `s` (> 0)
+  - `calibrate_scale <distance> [<u> <v>] [<r>]`: sets `depth_scale` so that the depth of pixel `(u, v)` (default: the
+    center of the image) in the next processed image is `distance` meters: median of the valid pixels within `r` pixels
+    (default `10`). `calibrate_scale <distance> <r>` uses the center. The value is printed: put it in the configuration
+    (`depth_scale`) to keep it
+
+The metric scale of a monocular model is approximate, and it depends on the camera (its field of view, its image
+processing): on a new camera the depth can be off by a roughly constant factor. `depth_scale` multiplies the depth of
+the model before it is used anywhere: `depth:o`, the colored depth, `depth_at`, and the RGBD server
+([RGBD_NWS]), so also the positions computed from it by a client. To calibrate it, put a flat object (a box, a
+wall) at a measured distance from the camera, in the center of the image, and send `calibrate_scale <distance>`; check
+at other distances with `depth_at`. It corrects the scale only: the errors that change with the scene remain.
+
+### Depth estimation served as an RGBD camera (`depth` and `[RGBD_NWS]`)
+With an `[RGBD_NWS]` group in the configuration file, a depth model runs `YarpYoloDepthNws`: everything of the depth
+estimation, plus the ports and the RPC protocol of an `RGBDSensor_nws_yarp` server. An `RGBDSensor_nwc_yarp` client
+(and so any application written for an RGBD camera) connects to it as to an RGBD camera, and gets the input images of
+an RGB camera with the depth estimated from them.
+```ini
+[RGBD_NWS]
+name            /yarpYoloDepth/RGBD
+
+[DEFAULT_RGB_INTRINSICS]
+focalLengthX    600.0
+focalLengthY    600.0
+principalPointX 320.0
+principalPointY 240.0
+```
+- ports, with `name` the `name` of the group (default `/yarpYoloDepth/RGBD`, from the `name` of the module): the ones of
+  an `RGBDSensor_nws_yarp` with that name, to give to the client as `remoteImagePort`, `remoteDepthPort` and `remoteRpcPort`:
+  - `<name>/rgbImage:o`: the input image of each processed frame, unchanged (`ImageRgb`)
+  - `<name>/depthImage:o`: its depth, in meters (`ImageFloat`, the same as `depth:o`)
+  - `<name>/rpc:i`: the RPC commands of the client (protocol `RGBDSensorMsgs` of YARP 4.0)
+
+  The RGB and depth images of a frame are sent with the same timestamp, the one of the input image (see
+  [Timestamps](#timestamps)), at the rate of the module, and only while the inference runs (not after `pause`).
+- intrinsics (`getRgbIntrinsicParam()`, `getDepthIntrinsicParam()`): the ones of the image source if it gives valid ones
+  (focal lengths > 0: the camera, or `[RGB_INTRINSICS]`, see [Camera intrinsics](#camera-intrinsics)), otherwise the ones
+  of `[DEFAULT_RGB_INTRINSICS]`. The module does not start without either. The depth is registered to the RGB image by
+  construction (it is estimated from it, at its size), so both have the same intrinsics, without distortion
+  (`distortionModel none`), and the extrinsics (`getExtrinsicParam()`) are the identity.
+- the other commands: the resolution is the one of the input images (not known before the first one: `not_ready`), the
+  FOV is computed from it and the intrinsics, the mirroring is off, the status is `RGBD_SENSOR_OK_IN_USE` (`OK_STANDBY`
+  after `pause`, `NOT_READY` before the first image), and `getRgbImage`/`getDepthImage`/`getImages` by RPC return the
+  last processed frame. The settings cannot be changed (the `set...` commands, and the camera features of
+  `IFrameGrabberControls`, which has none, reply `not implemented`), and the depth accuracy and clip planes are not known.
+- the module commands stay on its command port (`/yarpYoloDepth/command/rpc`).
+
+The Python bindings of YARP cannot attach a Python object to an `RGBDSensor_nws_yarp` device, so
+[depth_nws.py](yarpyolo/depth_nws.py) implements the server side of the protocol: if a new YARP version changes
+`RGBDSensorMsgs.thrift`, it must be changed too (the client refuses a server with another `protocol_version`).
 
 ### Classification (`classify`, e.g. `yolo26l-cls.pt`)
 - port `/yarpYolo/classes:o` (parameter `classes_port`): the `top_k` most likely classes of the image, as a list of
@@ -239,9 +297,11 @@ The released models are trained at `imgsz 768`, and predict the metric depth.
 - [segment_positions.py](yarpyolo/segment_positions.py): `YarpYoloSegmentPositions`, derived from `YarpYoloSegment`,
   run instead of it with `positions`;
 - [classify.py](yarpyolo/classify.py), [semantic.py](yarpyolo/semantic.py), [depth.py](yarpyolo/depth.py):
-  `YarpYoloClassify`, `YarpYoloSemantic`, `YarpYoloDepth`.
+  `YarpYoloClassify`, `YarpYoloSemantic`, `YarpYoloDepth`;
+- [depth_nws.py](yarpyolo/depth_nws.py): `YarpYoloDepthNws`, derived from `YarpYoloDepth`, run instead of it with
+  `[RGBD_NWS]`.
 
 A task module derives from `YarpYoloBase` (or from another task module), opens its ports in `open_ports()`,
 publishes the inference result and draws it in `process()`, and adds its RPC commands to `COMMANDS`;
 it is then registered in `MODULES` in [yarpyolo/\_\_init\_\_.py](yarpyolo/__init__.py) (or in `POSITION_MODULES`,
-for the module of a task run with `positions`).
+for the module of a task run with `positions`, or in `RGBD_NWS_MODULES`, with `[RGBD_NWS]`).
