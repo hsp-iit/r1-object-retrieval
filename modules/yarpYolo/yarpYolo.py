@@ -4,7 +4,7 @@ import yarp
 # line by line also when stdout is a pipe (e.g. yarpmanager): otherwise the messages come out late and in blocks
 sys.stdout.reconfigure(line_buffering=True)
 
-from yarpyolo import MODULES, POSITION_MODULES, load_model
+from yarpyolo import MODULES, POSITION_MODULES, RGBD_NWS_MODULES, load_model
 from yarpyolo.base import get
 
 # Initialise YARP
@@ -38,6 +38,12 @@ def main():
             print('positions is supported only for the tasks: {:s}'.format(', '.join(POSITION_MODULES)))
             return 1
         module_class = POSITION_MODULES[task]
+    # [RGBD_NWS]: the module of the task that serves its result as an RGBD camera (an RGBDSensor_nws_yarp)
+    if rf.check('RGBD_NWS'):
+        if task not in RGBD_NWS_MODULES:
+            print('[RGBD_NWS] is supported only for the tasks: {:s}'.format(', '.join(RGBD_NWS_MODULES)))
+            return 1
+        module_class = RGBD_NWS_MODULES[task]
     print('Task: {:s} ({:s})'.format(task, module_class.__name__))
 
     # Run module
