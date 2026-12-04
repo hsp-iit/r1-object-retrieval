@@ -34,6 +34,10 @@
 # Build folders
 build*/
 
+# Python
+*.pyc
+*__pycache__/
+
 # Editor files
 *kdev4*
 
