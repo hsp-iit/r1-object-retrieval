@@ -181,7 +181,10 @@ class YarpYoloBase(yarp.RFModule):
 
     def open_port(self, port, rf, key, suffix):
         """Opens port with the name given by key, default <name><suffix>, and closes it on exit."""
-        port_name = get(rf, key, self.name + suffix)
+        return self.open_named_port(port, get(rf, key, self.name + suffix))
+
+    def open_named_port(self, port, port_name):
+        """Opens port with the name port_name, and closes it on exit."""
         if not port.open(port_name):
             raise RuntimeError('Cannot open port {:s}'.format(port_name))
         print('{:s} opened'.format(port_name))
