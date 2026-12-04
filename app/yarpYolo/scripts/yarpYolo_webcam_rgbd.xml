@@ -1,0 +1,158 @@
+<application>
+   <name>yarpYolo_webcam_rgbd</name>
+   <description>A USB webcam as an RGBD camera: yarpYolo depth estimation served as RGBDSensor_nws_yarp, used by a yarpYolo segmentation with positions through RGBDSensor_nwc_yarp</description>
+
+   <!--
+      Pipeline, with a viewer at every step:
+
+        usbCamera ── /webcam ──► yarpYolo depth NWS (yarpYolo_depth_nws.ini)                    ── view: webcam
+                                   │  /yarpYoloDepthNws/image:o            colored depth         ── view: nws colored depth
+                                   │  /yarpYoloDepthNws/RGBD/rgbImage:o    RGBD server, RGB      ── view: nws rgb
+                                   │  /yarpYoloDepthNws/RGBD/depthImage:o  RGBD server, depth    ── view: nws depth
+                                   │  /yarpYoloDepthNws/RGBD/rpc:i         RGBD server, RPC
+                                   ▼  (RGBDSensor_nwc_yarp, opened by the module)
+                                 yarpYolo segmentation with positions (yarpYolo_segment_positions_rgbd.ini)
+                                      /yarpYoloSegPos/orig_image:o   RGB received by the client      ── view: client rgb
+                                      /yarpYoloSegPos/orig_depth:o   depth received by the client    ── view: client depth
+                                      /yarpYoloSegPos/image:o        masks, boxes and X Y Z          ── view: segment positions
+                                      /yarpYoloSegPos/positions:o    (<label> <conf> <X> <Y> <Z>) ...
+
+      The modules connect to their inputs themselves (the depth module to /webcam, the segmentation to the RGBD
+      server) when they start: the dependencies below make yarpmanager start each one only after its input exists.
+      Start the modules in order (webcam, depth NWS, segmentation), or all together and let the dependencies wait.
+
+      Nodes: the python3 modules run on console-yolo, a yarprun started from the activated Python environment of
+      yarpYolo (yarprun -\-server /console-yolo); everything else on console. The models (yolo26m-depth.pt,
+      yolo26m-seg.pt) are found in ~/.local/share/yarp/contexts/yolo (see modules/yarpYolo/README.MD).
+
+      Intrinsics: usbCamera gives none unless they are passed to it (-\-focalLengthX ... -\-principalPointY), so the
+      depth module uses [DEFAULT_RGB_INTRINSICS] of yarpYolo_depth_nws.ini, placeholder values: put the ones of your
+      webcam there (or on the usbCamera command line) for metric positions. The segmentation gets them from the RGBD
+      server (yarp rpc /yarpYoloDepthNws/RGBD/rpc:i, then getRgbIntrinsicParamRPC, shows them).
+
+      The depth images (ImageFloat, meters) are shown through the depthimage_to_rgb port monitor (0.2 to 10 m).
+
+      Checks:
+         yarp read ... /yarpYoloSegPos/positions:o        the positions of the objects [m], camera frame
+         yarp rpc /yarpYoloSegPos/command/rpc             where cup, draw_positions off, ...
+         yarp rpc /yarpYoloDepthNws/command/rpc           depth_at 320 240 5, colormap inferno, range 0.3 4
+   -->
+
+   <!--  WEBCAM  -->
+   <!-- usbCamera (V4L2): -\-d is the video device of the webcam (ls -l /dev/v4l/by-id lists them by name);
+        pixelType 6449010 is VOCAB_PIXEL_RGB -->
+   <module>
+      <name>yarpdev</name>
+      <parameters>--device deviceBundler --wrapper_device frameGrabber_nws_yarp --attached_device usbCamera --d /dev/video4 --width 640 --height 480 --framerate 30 --pixelType 6449010 --name /webcam</parameters>
+      <node>console</node>
+   </module>
+
+   <!--  DEPTH ESTIMATION, SERVED AS AN RGBD CAMERA  -->
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_depth_nws.ini --half</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>console-yolo</node>
+      <dependencies>
+         <port timeout="30.0">/webcam</port>
+      </dependencies>
+   </module>
+
+   <!--  SEGMENTATION WITH POSITIONS, FROM THE RGBD CAMERA  -->
+   <!-- the RPC port of the server is opened after its model is loaded: the timeout covers the loading -->
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_segment_positions_rgbd.ini --half</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>console-yolo</node>
+      <dependencies>
+         <port timeout="120.0">/yarpYoloDepthNws/RGBD/rpc:i</port>
+      </dependencies>
+   </module>
+
+   <!--  VIEWERS  -->
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbd/webcam:i --title webcam --x 0 --y 0</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbd/nwsColorDepth:i --title nws_colored_depth --x 660 --y 0</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbd/nwsRgb:i --title nws_rgb --x 0 --y 540</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbd/nwsDepth:i --title nws_depth --x 660 --y 540</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbd/clientRgb:i --title client_rgb --x 1320 --y 0</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbd/clientDepth:i --title client_depth --x 1320 --y 540</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbd/segPositions:i --title segment_positions --x 1980 --y 0</parameters>
+      <node>console</node>
+   </module>
+
+   <!--  CONNECTIONS (the inputs of the modules are connected by the modules themselves)  -->
+   <!-- webcam -->
+   <connection>
+      <from>/webcam</from>
+      <to>/view/rgbd/webcam:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- depth NWS -->
+   <connection>
+      <from>/yarpYoloDepthNws/image:o</from>
+      <to>/view/rgbd/nwsColorDepth:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloDepthNws/RGBD/rgbImage:o</from>
+      <to>/view/rgbd/nwsRgb:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloDepthNws/RGBD/depthImage:o</from>
+      <to>/view/rgbd/nwsDepth:i</to>
+      <protocol>fast_tcp+recv.portmonitor+type.dll+file.depthimage_to_rgb</protocol>
+   </connection>
+
+   <!-- segmentation with positions, through the RGBD client -->
+   <connection>
+      <from>/yarpYoloSegPos/orig_image:o</from>
+      <to>/view/rgbd/clientRgb:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloSegPos/orig_depth:o</from>
+      <to>/view/rgbd/clientDepth:i</to>
+      <protocol>fast_tcp+recv.portmonitor+type.dll+file.depthimage_to_rgb</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloSegPos/image:o</from>
+      <to>/view/rgbd/segPositions:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+</application>
