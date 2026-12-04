@@ -61,13 +61,13 @@ def intrinsics_from_property(prop) -> Intrinsics | None:
     return Intrinsics(*(prop.find(k).asFloat64() for k in keys))
 
 
-def intrinsics_from_rf(rf) -> Intrinsics | None:
-    """Intrinsics of the [RGB_INTRINSICS] group of the configuration, or None if the group is missing."""
-    if not rf.check(INTRINSICS_GROUP):
+def intrinsics_from_rf(rf, group=INTRINSICS_GROUP) -> Intrinsics | None:
+    """Intrinsics of the group of the configuration (default: [RGB_INTRINSICS]), or None if the group is missing."""
+    if not rf.check(group):
         return None
-    intrinsics = intrinsics_from_property(yarp.Property(rf.findGroup(INTRINSICS_GROUP).tail().toString()))
+    intrinsics = intrinsics_from_property(yarp.Property(rf.findGroup(group).tail().toString()))
     if intrinsics is None:
-        print(f"[{INTRINSICS_GROUP}] needs focalLengthX, focalLengthY, principalPointX and principalPointY")
+        print(f"[{group}] needs focalLengthX, focalLengthY, principalPointX and principalPointY")
     return intrinsics
 
 

@@ -9,6 +9,7 @@ from .obb import YarpYoloObb
 from .classify import YarpYoloClassify
 from .semantic import YarpYoloSemantic
 from .depth import YarpYoloDepth
+from .depth_nws import YarpYoloDepthNws
 
 # model.task -> module class
 MODULES = {
@@ -24,4 +25,9 @@ MODULES = {
 # model.task -> module class with the positions of the objects (parameter 'positions')
 POSITION_MODULES = {
     'segment': YarpYoloSegmentPositions,
+}
+
+# model.task -> module class that also serves the result as an RGBD camera ([RGBD_NWS] group)
+RGBD_NWS_MODULES = {
+    'depth': YarpYoloDepthNws,
 }
