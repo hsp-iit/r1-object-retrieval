@@ -23,7 +23,7 @@ import yarp
 
 from imageBackend.backendFactory import make_backend
 from imageBackend.typedFrames import YarpFrame
-from imageBackend.imgBackendExceptions import FrameNotAvailableError, InputNotInitializedError
+from imageBackend.imgBackendExceptions import FrameNotAvailableError, InputNotInitializedError, OutputNotInitializedError
 
 
 def as_numpy(img, channels=3, dtype=np.uint8):
@@ -228,8 +228,11 @@ class ImageModuleBase(yarp.RFModule):
         # the stamp of the input image lets a reader pair the output with other streams (e.g. the depth);
         # the input image (unchanged: infer() draws on the copy) and the depth image of the input frame,
         # if any, are forwarded by the backend (passthrough)
-        self.backend.send_results(YarpFrame(rgb=self._out_buf_image, stamp=self.rgb_stamp, orig_rgb=in_frame.rgb,
-                                            depth=in_frame.depth, depth_stamp=in_frame.depth_stamp))
+        try:
+            self.backend.send_results(YarpFrame(rgb=self._out_buf_image, stamp=self.rgb_stamp, orig_rgb=in_frame.rgb,
+                                                depth=in_frame.depth, depth_stamp=in_frame.depth_stamp))
+        except OutputNotInitializedError:
+            return False  # output closed (interruptModule) while the frame was processed
         return True
 
     def frame_stamp(self, stamp):
