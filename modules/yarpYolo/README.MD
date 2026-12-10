@@ -289,8 +289,13 @@ The Python bindings of YARP cannot attach a Python object to an `RGBDSensor_nws_
 ## Code structure
 `yarpYolo.py` loads the model and runs the module class of its task (`model.task`), from the
 [yarpyolo](yarpyolo) package:
-- [base.py](yarpyolo/base.py): `YarpYoloBase`, common to all the tasks: parameters, model loading, image ports,
-  update loop and the common commands;
+- [base.py](yarpyolo/base.py): `YarpYoloBase`, common to all the tasks: model loading, inference parameters, class
+  names and the commands about them (`info`, `labels`, `set_conf`). It derives from `ImageModuleBase`
+  ([imageModule/base.py](imageModule/base.py)), which has the parts that do not depend on ultralytics: image
+  backend, ports, update loop, timestamps and the `help`, `pause` and `resume` commands. `ImageModuleBase` calls
+  `infer(frame)` on each frame; `YarpYoloBase.infer()` runs the model and passes its result to `process()`.
+  Other modules use `ImageModuleBase` in their own environment, without ultralytics (e.g.
+  [yarpSamurai](../yarpSamurai));
 - [detect.py](yarpyolo/detect.py): `YarpYoloDetect`, object detection;
 - [segment.py](yarpyolo/segment.py), [pose.py](yarpyolo/pose.py), [obb.py](yarpyolo/obb.py): derived from
   `YarpYoloDetect`, so that their modules keep the detection port and commands;
