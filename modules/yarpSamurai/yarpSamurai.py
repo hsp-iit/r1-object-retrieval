@@ -35,8 +35,11 @@ def main():
     print('Model: {:s}'.format(checkpoint))
 
     # after the configuration: loading torch and SAM 2 takes a few seconds
-    from yarpsamurai import YarpSamurai
-    module = YarpSamurai(checkpoint, get(rf, 'model_config', '') or None)
+    from yarpsamurai import YarpSamurai, YarpSamuraiPositions
+    # 'positions': also the position of the object in the camera frame, from a registered depth image
+    module_class = YarpSamuraiPositions if get(rf, 'positions', False) else YarpSamurai
+    print('Module: {:s}'.format(module_class.__name__))
+    module = module_class(checkpoint, get(rf, 'model_config', '') or None)
     try:
         module.runModule(rf)
     finally:

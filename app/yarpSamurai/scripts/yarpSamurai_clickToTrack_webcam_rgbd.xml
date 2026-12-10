@@ -1,0 +1,139 @@
+<application>
+   <name>yarpSamurai_clickToTrack_webcam_rgbd</name>
+   <description>Click on an object detected by yarpYolo to track it with yarpSamurai, with its position in the camera frame (USB webcam as an RGBD camera)</description>
+
+   <!--
+      Pipeline:
+        usbCamera ── /webcam ──► yarpYolo depth NWS (yarpYolo_depth_nws.ini): the webcam as an RGBD camera
+                                   │  /yarpYoloDepthNws/RGBD/rgbImage:o ──► yarpYolo detection (yarpYolo_R1.ini, stream_boxes)
+                                   │                                          /yarpYolo/image:o  ── view: detect (click here)
+                                   │                                          /yarpYolo/boxes:o  ──► clickToTrack
+                                   ▼  (RGBDSensor_nwc_yarp, opened by the module)
+                                 yarpSamurai with positions (yarpSamurai_positions_rgbd.ini)
+                                      /yarpSamurai/image:o       mask, box and X Y Z of the object  ── view: samurai
+                                      /yarpSamurai/positions:o   (<label> <conf> <X> <Y> <Z>), or nothing
+      The detection and the tracker get the same RGB images (the ones of the RGBD server), so the coordinates of a
+      click in the detect viewer are valid for the tracker.
+
+      In the "detect" viewer:
+         left click on an object      the smallest box of yarpYolo that contains the point is tracked
+         left drag (press and hold)   the drawn box is tracked
+         right click                  stop tracking
+
+      With a real RGBD camera (e.g. the realsense of R1): drop the webcam and the depth NWS, set the remote ports of
+      [RGBD_SENSOR_NWC] in yarpSamurai_positions_rgbd.ini to the ones of the camera, and connect its RGB port to
+      /yarpYolo/image:i.
+
+      Intrinsics: usbCamera gives none unless they are passed to it (-\-focalLengthX ... -\-principalPointY), so the
+      depth module uses [DEFAULT_RGB_INTRINSICS] of yarpYolo_depth_nws.ini, placeholder values: put the ones of your
+      webcam there (or on the usbCamera command line) for metric positions.
+
+      Nodes: yarpYolo.py and clickToTrack.py run on console-yolo, a yarprun started from the activated Python
+      environment of yarpYolo (yarprun -\-server /console-yolo); yarpSamurai.py on console-samurai, a yarprun started
+      from the environment of SAMURAI (yarprun -\-server /console-samurai). Three models share the GPU: depth,
+      detection and SAMURAI.
+
+      Checks:
+         yarp read ... /yarpSamurai/positions:o       the position of the tracked object [m], camera frame
+         yarp rpc /yarpSamurai/command/rpc            status, position, draw_positions off
+         yarp rpc /clickToTrack/command/rpc           status
+   -->
+
+   <!--  WEBCAM  -->
+   <module>
+      <name>yarpdev</name>
+      <parameters>--device deviceBundler --wrapper_device frameGrabber_nws_yarp --attached_device usbCamera --d /dev/video4 --width 640 --height 480 --framerate 30 --pixelType 6449010 --name /webcam</parameters>
+      <node>console</node>
+   </module>
+
+   <!--  DEPTH ESTIMATION, SERVED AS AN RGBD CAMERA  -->
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_depth_nws.ini --half</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>console-yolo</node>
+      <dependencies>
+         <port timeout="30.0">/webcam</port>
+      </dependencies>
+   </module>
+
+   <!--  DETECTION, WITH THE BOXES FOR clickToTrack  -->
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_R1.ini --half --stream_boxes</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>console-yolo</node>
+   </module>
+
+   <!--  TRACKING WITH POSITIONS, FROM THE RGBD CAMERA  -->
+   <!-- the RPC port of the server is opened after its model is loaded: the timeout covers the loading -->
+   <module>
+      <name>python3</name>
+      <parameters>yarpSamurai.py --from yarpSamurai_positions_rgbd.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpSamurai/</workdir>
+      <node>console-samurai</node>
+      <dependencies>
+         <port timeout="120.0">/yarpYoloDepthNws/RGBD/rpc:i</port>
+      </dependencies>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>clickToTrack.py --from clickToTrack.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/clickToTrack/</workdir>
+      <node>console-yolo</node>
+   </module>
+
+   <!--  VIEWERS  -->
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloDetect:i --title detect --out /view/yoloDetect/click:o --rightout /view/yoloDetect/rightClick:o</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/samurai:i --title samurai</parameters>
+      <node>console</node>
+   </module>
+
+   <!--  CONNECTIONS  -->
+   <connection>
+      <from>/yarpYoloDepthNws/RGBD/rgbImage:o</from>
+      <to>/yarpYolo/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYolo/image:o</from>
+      <to>/view/yoloDetect:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpSamurai/image:o</from>
+      <to>/view/samurai:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- clicks and boxes to clickToTrack, and its commands to yarpSamurai -->
+   <connection>
+      <from>/view/yoloDetect/click:o</from>
+      <to>/clickToTrack/click:i</to>
+      <protocol>tcp</protocol>
+   </connection>
+   <connection>
+      <from>/view/yoloDetect/rightClick:o</from>
+      <to>/clickToTrack/rightClick:i</to>
+      <protocol>tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYolo/boxes:o</from>
+      <to>/clickToTrack/boxes:i</to>
+      <protocol>tcp</protocol>
+   </connection>
+   <connection>
+      <from>/clickToTrack/tracker:rpc</from>
+      <to>/yarpSamurai/command/rpc</to>
+      <protocol>tcp</protocol>
+   </connection>
+
+</application>

@@ -306,7 +306,9 @@ The Python bindings of YARP cannot attach a Python object to an `RGBDSensor_nws_
 - [segment.py](yarpyolo/segment.py), [pose.py](yarpyolo/pose.py), [obb.py](yarpyolo/obb.py): derived from
   `YarpYoloDetect`, so that their modules keep the detection port and commands;
 - [segment_positions.py](yarpyolo/segment_positions.py): `YarpYoloSegmentPositions`, derived from `YarpYoloSegment`,
-  run instead of it with `positions`;
+  run instead of it with `positions`. The computation of the positions, the `positions:o` port, their drawing and the
+  `draw_positions` command are in [imageModule/positions.py](imageModule/positions.py) (`object_position()`,
+  `mask_position()`, `PositionsMixin`), shared with yarpSamurai;
 - [classify.py](yarpyolo/classify.py), [semantic.py](yarpyolo/semantic.py), [depth.py](yarpyolo/depth.py):
   `YarpYoloClassify`, `YarpYoloSemantic`, `YarpYoloDepth`;
 - [depth_nws.py](yarpyolo/depth_nws.py): `YarpYoloDepthNws`, derived from `YarpYoloDepth`, run instead of it with

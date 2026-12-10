@@ -50,6 +50,7 @@ are skipped, as with yarpYolo: the bigger the motion between processed frames, t
 | `device`           | `0`                     | inference device (CUDA device index, or `cpu`: very slow) |
 | `memory_window`    | `150`                   | past frames among which SAMURAI chooses its memories (see below) |
 | `min_object_score` | `0.0`                   | object score (logit) above which the object is visible |
+| `positions`        | `false`                 | also the position of the object in the camera frame (see [Positions](#positions)) |
 | `mask_alpha`       | `0.5`                   | opacity of the mask drawn on the output image |
 | `where_timeout`    | `5.0`                   | seconds `track`, `track_point` and `where` wait for a new image |
 | `period`           | `0.035`                 | module period [s] |
@@ -89,9 +90,40 @@ Commands:
 A new `track` or `track_point` replaces the object tracked. A change of the size of the input images stops the
 tracking.
 
+## Positions
+With the `positions` parameter (e.g. `--positions`), the module (`YarpSamuraiPositions`) also gives, in every frame,
+the position of the tracked object in the camera frame, from its mask and a depth image registered to the RGB one:
+a continuous position of the object while it, or the camera, moves. It is computed as in the yarpYolo
+[segmentation with positions](../yarpYolo/README.MD#instance-segmentation-with-positions-segment-and-positions):
+the pixels of the mask, shrunk by `depth_erode` pixels, are back-projected with their depth, and each coordinate is
+the median of theirs (the position is on the visible surface of the object). The mask is the one of SAMURAI, pixel
+by pixel.
+
+It needs the depth images and the camera intrinsics, from the same sources as yarpYolo (see
+[Input images](../yarpYolo/README.MD#input-images) and [Camera intrinsics](../yarpYolo/README.MD#camera-intrinsics)):
+an RGBD camera through `[RGBD_SENSOR_NWC]` (it gives both), or the input image and depth ports (`input_depth_port`)
+with `[RGB_INTRINSICS]`. [yarpSamurai_positions_rgbd.ini](../../app/yarpSamurai/conf/yarpSamurai_positions_rgbd.ini)
+is a configuration with an RGBD camera, used by the application
+[yarpSamurai_clickToTrack_webcam_rgbd.xml](../../app/yarpSamurai/scripts/yarpSamurai_clickToTrack_webcam_rgbd.xml)
+(a webcam as an RGBD camera, with the depth estimation of yarpYolo, and the selection of the object with a click).
+
+- port `/yarpSamurai/positions:o` (parameter `positions_port`): `(<label> <conf> <X> <Y> <Z>)`, the position of the
+  object in the optical frame of the camera (X right, Y down, Z forward), in the unit of the depth images; only
+  `(<label> <conf>)` if the mask has less than `min_depth_pixels` pixels of valid depth; `nothing` when no object is
+  tracked or it is not visible. With the timestamp of the input image. Not sent for the frames without a depth image
+- the position is drawn under the box of the object on the output image
+- parameters: `depth_erode` (`5`), `min_depth_pixels` (`20`), `draw_positions` (`true`), `depth_unit` (`m`, shown on
+  the output image)
+- commands:
+  - `position`: the label and `X Y Z` of the tracked object in the last frame, or `unknown`
+  - `draw_positions on|off`
+
 ## Code structure
 - [yarpSamurai.py](yarpSamurai.py): finds the checkpoint and runs the module
 - [yarpsamurai/module.py](yarpsamurai/module.py): `YarpSamurai`, the module: ports, commands, drawing
+- [yarpsamurai/positions.py](yarpsamurai/positions.py): `YarpSamuraiPositions`, derived from `YarpSamurai`, run
+  instead of it with `positions`. The computation of the positions, their port, drawing and command are shared with
+  yarpYolo ([../yarpYolo/imageModule/positions.py](../yarpYolo/imageModule/positions.py))
 - [yarpsamurai/tracker.py](yarpsamurai/tracker.py): `StreamingSamurai`, SAMURAI one frame at a time. The video
   predictor of SAM 2 expects the whole video up front; `StreamingSamurai` builds its inference state with no video,
   runs the per-frame step on each new image, and drops the old memories by renumbering the frames, so that time and

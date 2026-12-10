@@ -2,3 +2,4 @@
 
 from .tracker import StreamingSamurai, model_config
 from .module import YarpSamurai
+from .positions import YarpSamuraiPositions
