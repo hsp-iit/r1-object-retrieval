@@ -7,8 +7,9 @@ into view.
 
 Unlike the yarpYolo modules, it has no classes: it tracks whatever is in the box. The label of the object is the
 one given with the command. The outputs have the format of the yarpYolo segmentation module, with one object.
-A typical use is with yarpYolo: YOLO finds "the cup" (`where_coords:o`), yarpSamurai tracks that cup
-(`track_point <cx> <cy> cup`).
+A typical use is with yarpYolo: YOLO finds "the cup", yarpSamurai tracks that cup. [clickToTrack](../clickToTrack)
+does it with a click on the object in a viewer of yarpYolo: see the application
+[yarpSamurai_clickToTrack_webcam.xml](../../app/yarpSamurai/scripts/yarpSamurai_clickToTrack_webcam.xml).
 
 The image input/output, the ports and the generic commands are the ones of yarpYolo: the module derives from
 `ImageModuleBase` ([../yarpYolo/imageModule](../yarpYolo/imageModule)) and uses the image backends of

@@ -1,0 +1,111 @@
+<application>
+   <name>yarpSamurai_clickToTrack_webcam</name>
+   <description>Click on an object detected by yarpYolo in a viewer to track it with yarpSamurai (USB webcam)</description>
+
+   <!--
+      In the "detect" viewer:
+         left click on an object      the smallest box of yarpYolo that contains the point is tracked
+         left drag (press and hold)   the drawn box is tracked, also if yarpYolo found nothing there
+         right click                  stop tracking
+      The tracked object is shown in the "samurai" viewer.
+
+      Nodes: yarpYolo.py runs on console-yolo, a yarprun started from the activated Python environment of yarpYolo
+      (yarprun -\-server /console-yolo); yarpSamurai.py on console-samurai, a yarprun started from the environment of
+      SAMURAI (yarprun -\-server /console-samurai); clickToTrack.py needs only the YARP bindings and runs on either.
+      The two models share the GPU.
+
+      Models: yarpYolo/README.MD (~/.local/share/yarp/contexts/yolo) and yarpSamurai/README.md
+      (~/.local/share/yarp/contexts/samurai).
+
+      RPC commands (help lists them), e.g.:
+         yarp rpc /clickToTrack/command/rpc   click 320 240, box 100 100 200 220 cup, stop, status
+         yarp rpc /yarpSamurai/command/rpc    status, track_point 320 240 cup
+   -->
+
+   <!--  WEBCAM  -->
+   <module>
+      <name>yarpdev</name>
+      <parameters>--device deviceBundler --wrapper_device frameGrabber_nws_yarp --attached_device usbCamera --d /dev/video4 --width 640 --height 480 --framerate 30 --pixelType 6449010 --name /webcam</parameters>
+      <node>console</node>
+   </module>
+
+   <!--  MODULES  -->
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_R1.ini --half --stream_boxes</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>console-yolo</node>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>yarpSamurai.py --from yarpSamurai.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpSamurai/</workdir>
+      <node>console-samurai</node>
+   </module>
+
+   <module>
+      <name>python3</name>
+      <parameters>clickToTrack.py --from clickToTrack.ini</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/clickToTrack/</workdir>
+      <node>console-yolo</node>
+   </module>
+
+   <!--  VIEWERS  -->
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/yoloDetect:i --title detect --out /view/yoloDetect/click:o --rightout /view/yoloDetect/rightClick:o</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/samurai:i --title samurai</parameters>
+      <node>console</node>
+   </module>
+
+   <!--  CONNECTIONS  -->
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpYolo/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/webcam</from>
+      <to>/yarpSamurai/image:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYolo/image:o</from>
+      <to>/view/yoloDetect:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpSamurai/image:o</from>
+      <to>/view/samurai:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- clicks and boxes to clickToTrack, and its commands to yarpSamurai -->
+   <connection>
+      <from>/view/yoloDetect/click:o</from>
+      <to>/clickToTrack/click:i</to>
+      <protocol>tcp</protocol>
+   </connection>
+   <connection>
+      <from>/view/yoloDetect/rightClick:o</from>
+      <to>/clickToTrack/rightClick:i</to>
+      <protocol>tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYolo/boxes:o</from>
+      <to>/clickToTrack/boxes:i</to>
+      <protocol>tcp</protocol>
+   </connection>
+   <connection>
+      <from>/clickToTrack/tracker:rpc</from>
+      <to>/yarpSamurai/command/rpc</to>
+      <protocol>tcp</protocol>
+   </connection>
+
+</application>
