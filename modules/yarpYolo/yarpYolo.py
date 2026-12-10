@@ -52,7 +52,8 @@ def main():
         ap.runModule(rf)
     finally:
         print('Closing yarpYolo...')
-        ap.interruptModule()
+        # runModule() closes the module, except if configure() fails
+        ap.close()
     return 0
 
 

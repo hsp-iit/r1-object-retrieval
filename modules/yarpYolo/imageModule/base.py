@@ -177,12 +177,22 @@ class ImageModuleBase(yarp.RFModule):
         return True
 
     def interruptModule(self):
+        """Called by stopModule(), also from the signal handler, while updateModule() may be processing a frame:
+        it only interrupts the ports. They are closed by close(), after the update loop."""
         print('Interrupt function')
-        # configure() may have failed before opening all the ports
+        for port in self._ports:
+            port.interrupt()
+        return True
+
+    def close(self):
+        """Closes the ports and the backend: called by runModule() after the update loop. Also safe after a failed
+        configure() (runModule() does not call close() then) and when called again."""
         for port in self._ports:
             port.close()
+        self._ports = []
         if self.backend is not None:
             self.backend.close()
+            self.backend = None
         return True
 
     def getPeriod(self):
@@ -212,7 +222,7 @@ class ImageModuleBase(yarp.RFModule):
         except FrameNotAvailableError:
             return True   # no new image yet
         except InputNotInitializedError:
-            return False  # input closed (interruptModule)
+            return False  # input closed
         self.rgb_stamp = self.frame_stamp(in_frame.stamp)
         # owned by the backend as in_frame.rgb: valid until its next read, i.e. during infer()
         self.depth_image = in_frame.depth
@@ -232,7 +242,7 @@ class ImageModuleBase(yarp.RFModule):
             self.backend.send_results(YarpFrame(rgb=self._out_buf_image, stamp=self.rgb_stamp, orig_rgb=in_frame.rgb,
                                                 depth=in_frame.depth, depth_stamp=in_frame.depth_stamp))
         except OutputNotInitializedError:
-            return False  # output closed (interruptModule) while the frame was processed
+            return False  # output closed while the frame was processed
         return True
 
     def frame_stamp(self, stamp):

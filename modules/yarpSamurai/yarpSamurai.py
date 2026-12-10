@@ -41,7 +41,8 @@ def main():
         module.runModule(rf)
     finally:
         print('Closing yarpSamurai...')
-        module.interruptModule()
+        # runModule() closes the module, except if configure() fails
+        module.close()
     return 0
 
 

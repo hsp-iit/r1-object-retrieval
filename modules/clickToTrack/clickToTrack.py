@@ -114,9 +114,19 @@ class ClickToTrack(yarp.RFModule):
         return port
 
     def interruptModule(self):
-        for port in self._ports:
+        """Called by stopModule(), also from the signal handler, while updateModule() may be running: it only
+        interrupts the ports (e.g. a command waiting for the tracker). They are closed by close()."""
+        for port in getattr(self, '_ports', []):
+            if port is not None:
+                port.interrupt()
+        return True
+
+    def close(self):
+        """Closes the ports: called by runModule() after the update loop; safe after a failed configure()."""
+        for port in getattr(self, '_ports', []):
             if port is not None:
                 port.close()
+        self._ports = []
         return True
 
     def getPeriod(self):
@@ -236,7 +246,8 @@ def main():
     try:
         module.runModule(rf)
     finally:
-        module.interruptModule()
+        # runModule() closes the module, except if configure() fails
+        module.close()
     return 0
 
 
