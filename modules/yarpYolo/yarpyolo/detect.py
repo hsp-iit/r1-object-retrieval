@@ -1,8 +1,10 @@
 """Object detection: boxes and labels of the objects in the image.
 
 The modules of the other tasks whose models detect objects (segmentation, pose, oriented boxes) derive
-from YarpYoloDetect: they keep its port and commands, and redefine detections(), center() and draw()
+from YarpYoloDetect: they keep its ports and commands, and redefine detections(), center(), box() and draw()
 if their objects are not axis-aligned boxes.
+
+With stream_boxes, the boxes of the objects are also sent on boxes:o, in the order of where_coords:o.
 """
 
 import yarp
@@ -27,6 +29,10 @@ class YarpYoloDetect(YarpYoloBase):
     def open_ports(self, rf):
         self.where_timeout = get(rf, 'where_timeout', 5.0)
         self.output_coords_port = self.open_port(yarp.BufferedPortBottle(), rf, 'where_coord_port', '/where_coords:o')
+        # boxes:o, (label conf x1 y1 x2 y2) for every object: only with stream_boxes
+        self.output_boxes_port = None
+        if get(rf, 'stream_boxes', False):
+            self.output_boxes_port = self.open_port(yarp.BufferedPortBottle(), rf, 'boxes_port', '/boxes:o')
         # Labels detected in the last processed frame: used to answer the 'where' command
         self._detected = set()
         self.label_num = self.ALL
@@ -46,6 +52,10 @@ class YarpYoloDetect(YarpYoloBase):
         x1, y1, x2, y2 = shape
         return (x1 + x2) / 2, (y1 + y2) / 2
 
+    def box(self, shape):
+        """Axis-aligned box (x1, y1, x2, y2) of shape, in pixels."""
+        return shape
+
     def draw(self, annotator, shape, text, color):
         annotator.box_label(shape, text, color)
 
@@ -53,6 +63,9 @@ class YarpYoloDetect(YarpYoloBase):
         annotator = Annotator(frame)
         bout = self.output_coords_port.prepare()
         bout.clear()
+        boxes = self.output_boxes_port.prepare() if self.output_boxes_port is not None else None
+        if boxes is not None:
+            boxes.clear()
         detected = set()
         for cls, conf, shape in self.detections(result):
             label = self.labels[cls]
@@ -65,10 +78,23 @@ class YarpYoloDetect(YarpYoloBase):
             b.addFloat32(cx)
             b.addFloat32(cy)
             detected.add(label)
+            if boxes is not None:
+                b = boxes.addList()
+                b.addString(label)
+                b.addFloat32(conf)
+                for v in self.box(shape):
+                    b.addFloat32(v)
         if bout.size() == 0:
             bout.addString('nothing')
         self._detected = detected
         self.output_coords_port.write()
+        if boxes is not None:
+            if boxes.size() == 0:
+                boxes.addString('nothing')
+            # the stamp of the input image: a reader can pair the boxes with the image they were found in
+            if self.rgb_stamp.isValid():
+                self.output_boxes_port.setEnvelope(self.rgb_stamp)
+            self.output_boxes_port.write()
         return annotator.result()
 
     def color(self, cls):

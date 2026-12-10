@@ -53,6 +53,7 @@ with port names that do not clash with the ones of the detection module.
 | `where_timeout`    | `5.0`                       | seconds the `where` (and `is`) command waits for a new image |
 | `period`           | `0.035`                     | module period [s] |
 | `task`             | the task of the model       | if set, the module refuses to start if the model is for another task |
+| `stream_boxes`     | `false`                     | also the boxes of the objects on `boxes:o` (the tasks with boxes, see [Detection](#detection-detect-eg-yolo26lpt)) |
 | `positions`        | `false`                     | also the positions of the objects in the camera frame (segmentation only, see [Tasks](#tasks)) |
 | `[RGBD_NWS]` group | none                        | serve the input images and the estimated depth as an RGBD camera (depth only, see [Tasks](#tasks)) |
 | `name`             | `/yarpYolo`                 | prefix of the default port names |
@@ -149,6 +150,11 @@ Port names below use the default prefix `/yarpYolo` (parameter `name`).
 ### Detection (`detect`, e.g. `yolo26l.pt`)
 - port `/yarpYolo/where_coords:o` (parameter `where_coord_port`): the objects detected,
   as a list of `(<label> <confidence> <center x> <center y>)`, or `nothing`
+- port `/yarpYolo/boxes:o` (parameter `boxes_port`), only with `stream_boxes`: the boxes of the objects, in the order
+  of `where_coords:o`, as a list of `(<label> <confidence> <x1> <y1> <x2> <y2>)` (pixels, top-left and bottom-right
+  corners), or `nothing`, with the timestamp of the input image. Also in the tasks derived from the detection
+  (segmentation, pose, oriented boxes: the axis-aligned box that contains the rotated one). Used by
+  [clickToTrack](../clickToTrack) to select the object clicked in a viewer
 - commands:
   - `detect`: restore the default situation, detecting all the objects in the input image
   - `label <something>`: highlights all the occurrencies of "something" in the input image
