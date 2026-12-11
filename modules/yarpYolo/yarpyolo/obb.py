@@ -27,9 +27,20 @@ class YarpYoloObb(YarpYoloDetect):
     def center(self, shape):
         return shape[0], shape[1]
 
-    def draw(self, annotator, shape, text, color):
+    @staticmethod
+    def corners(shape):
         cx, cy, w, h, angle = shape
-        corners = cv2.boxPoints(((cx, cy), (w, h), math.degrees(angle)))
+        return cv2.boxPoints(((cx, cy), (w, h), math.degrees(angle)))
+
+    def box(self, shape):
+        """The axis-aligned box that contains the rotated box."""
+        corners = self.corners(shape)
+        x1, y1 = corners.min(axis=0)
+        x2, y2 = corners.max(axis=0)
+        return float(x1), float(y1), float(x2), float(y2)
+
+    def draw(self, annotator, shape, text, color):
+        corners = self.corners(shape)
         cv2.polylines(annotator.im, [np.round(corners).astype(np.int32)], True, color, 2, cv2.LINE_AA)
         top = corners[np.argmin(corners[:, 1])]
         draw_text(annotator.im, [text], origin=(int(top[0]), max(int(top[1]) - 22, 0)),

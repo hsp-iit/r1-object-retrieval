@@ -53,6 +53,7 @@ with port names that do not clash with the ones of the detection module.
 | `where_timeout`    | `5.0`                       | seconds the `where` (and `is`) command waits for a new image |
 | `period`           | `0.035`                     | module period [s] |
 | `task`             | the task of the model       | if set, the module refuses to start if the model is for another task |
+| `stream_boxes`     | `false`                     | also the boxes of the objects on `boxes:o` (the tasks with boxes, see [Detection](#detection-detect-eg-yolo26lpt)) |
 | `positions`        | `false`                     | also the positions of the objects in the camera frame (segmentation only, see [Tasks](#tasks)) |
 | `[RGBD_NWS]` group | none                        | serve the input images and the estimated depth as an RGBD camera (depth only, see [Tasks](#tasks)) |
 | `name`             | `/yarpYolo`                 | prefix of the default port names |
@@ -149,6 +150,11 @@ Port names below use the default prefix `/yarpYolo` (parameter `name`).
 ### Detection (`detect`, e.g. `yolo26l.pt`)
 - port `/yarpYolo/where_coords:o` (parameter `where_coord_port`): the objects detected,
   as a list of `(<label> <confidence> <center x> <center y>)`, or `nothing`
+- port `/yarpYolo/boxes:o` (parameter `boxes_port`), only with `stream_boxes`: the boxes of the objects, in the order
+  of `where_coords:o`, as a list of `(<label> <confidence> <x1> <y1> <x2> <y2>)` (pixels, top-left and bottom-right
+  corners), or `nothing`, with the timestamp of the input image. Also in the tasks derived from the detection
+  (segmentation, pose, oriented boxes: the axis-aligned box that contains the rotated one). Used by
+  [clickToTrack](../clickToTrack) to select the object clicked in a viewer
 - commands:
   - `detect`: restore the default situation, detecting all the objects in the input image
   - `label <something>`: highlights all the occurrencies of "something" in the input image
@@ -289,13 +295,20 @@ The Python bindings of YARP cannot attach a Python object to an `RGBDSensor_nws_
 ## Code structure
 `yarpYolo.py` loads the model and runs the module class of its task (`model.task`), from the
 [yarpyolo](yarpyolo) package:
-- [base.py](yarpyolo/base.py): `YarpYoloBase`, common to all the tasks: parameters, model loading, image ports,
-  update loop and the common commands;
+- [base.py](yarpyolo/base.py): `YarpYoloBase`, common to all the tasks: model loading, inference parameters, class
+  names and the commands about them (`info`, `labels`, `set_conf`). It derives from `ImageModuleBase`
+  ([imageModule/base.py](imageModule/base.py)), which has the parts that do not depend on ultralytics: image
+  backend, ports, update loop, timestamps and the `help`, `pause` and `resume` commands. `ImageModuleBase` calls
+  `infer(frame)` on each frame; `YarpYoloBase.infer()` runs the model and passes its result to `process()`.
+  Other modules use `ImageModuleBase` in their own environment, without ultralytics (e.g.
+  [yarpSamurai](../yarpSamurai));
 - [detect.py](yarpyolo/detect.py): `YarpYoloDetect`, object detection;
 - [segment.py](yarpyolo/segment.py), [pose.py](yarpyolo/pose.py), [obb.py](yarpyolo/obb.py): derived from
   `YarpYoloDetect`, so that their modules keep the detection port and commands;
 - [segment_positions.py](yarpyolo/segment_positions.py): `YarpYoloSegmentPositions`, derived from `YarpYoloSegment`,
-  run instead of it with `positions`;
+  run instead of it with `positions`. The computation of the positions, the `positions:o` port, their drawing and the
+  `draw_positions` command are in [imageModule/positions.py](imageModule/positions.py) (`object_position()`,
+  `mask_position()`, `PositionsMixin`), shared with yarpSamurai;
 - [classify.py](yarpyolo/classify.py), [semantic.py](yarpyolo/semantic.py), [depth.py](yarpyolo/depth.py):
   `YarpYoloClassify`, `YarpYoloSemantic`, `YarpYoloDepth`;
 - [depth_nws.py](yarpyolo/depth_nws.py): `YarpYoloDepthNws`, derived from `YarpYoloDepth`, run instead of it with
