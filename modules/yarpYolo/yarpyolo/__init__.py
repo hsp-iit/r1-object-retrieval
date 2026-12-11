@@ -27,7 +27,7 @@ POSITION_MODULES = {
     'segment': YarpYoloSegmentPositions,
 }
 
-# model.task -> module class that also serves the result as an RGBD camera ([RGBD_NWS] group)
-RGBD_NWS_MODULES = {
+# model.task -> module class that also serves the result as an RGB-ED sensor, RGBEDSensorRPC ([RGBED_SENSOR] group)
+RGBED_SENSOR_MODULES = {
     'depth': YarpYoloDepthNws,
 }

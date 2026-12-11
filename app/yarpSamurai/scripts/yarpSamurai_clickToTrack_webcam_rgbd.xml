@@ -4,8 +4,10 @@
 
    <!--
       Pipeline:
-        usbCamera ── /webcam ──► yarpYolo depth NWS (yarpYolo_depth_nws.ini): the webcam as an RGBD camera
-                                   │  /yarpYoloDepthNws/RGBD/rgbImage:o ──► yarpYolo detection (yarpYolo_R1.ini, stream_boxes)
+        usbCamera ── /webcam ──► yarpYolo depth (yarpYolo_depth_nws.ini): the webcam as an RGB-ED sensor
+                                   ▼  /yarpYoloDepthNws/RGBED/...
+                                 rgbedSensorDevice + RGBDSensor_nws_yarp (yarprobotinterface, rgbedSensor.ini)
+                                   │  /rgbedSensor/rgbImage:o ──► yarpYolo detection (yarpYolo_R1.ini, stream_boxes)
                                    │                                          /yarpYolo/image:o  ── view: detect (click here)
                                    │                                          /yarpYolo/boxes:o  ──► clickToTrack
                                    ▼  (RGBDSensor_nwc_yarp, opened by the module)
@@ -14,13 +16,15 @@
                                       /yarpSamurai/positions:o   (<label> <conf> <X> <Y> <Z>), or nothing
       The detection and the tracker get the same RGB images (the ones of the RGBD server), so the coordinates of a
       click in the detect viewer are valid for the tracker.
+      The RGBD camera is started after the depth module, so that it has the intrinsics as soon as its ports exist.
 
       In the "detect" viewer:
          left click on an object      the smallest box of yarpYolo that contains the point is tracked
          left drag (press and hold)   the drawn box is tracked
          right click                  stop tracking
 
-      With a real RGBD camera (e.g. the realsense of R1): drop the webcam and the depth NWS, set the remote ports of
+      With a real RGBD camera (e.g. the realsense of R1): drop the webcam, the depth module and the
+      yarprobotinterface, set the remote ports of
       [RGBD_SENSOR_NWC] in yarpSamurai_positions_rgbd.ini to the ones of the camera, and connect its RGB port to
       /yarpYolo/image:i.
 
@@ -46,7 +50,7 @@
       <node>console</node>
    </module>
 
-   <!--  DEPTH ESTIMATION, SERVED AS AN RGBD CAMERA  -->
+   <!--  DEPTH ESTIMATION, SERVED AS AN RGB-ED SENSOR  -->
    <module>
       <name>python3</name>
       <parameters>yarpYolo.py --from yarpYolo_depth_nws.ini --half</parameters>
@@ -54,6 +58,18 @@
       <node>console-yolo</node>
       <dependencies>
          <port timeout="30.0">/webcam</port>
+      </dependencies>
+   </module>
+
+   <!--  THE RGBD CAMERA: rgbedSensorDevice + RGBDSensor_nws_yarp, client of the depth estimation  -->
+   <!-- started after the depth module (its RPC port is opened after its model is loaded: the timeout covers the
+        loading), so that the camera has the intrinsics as soon as its ports exist -->
+   <module>
+      <name>yarprobotinterface</name>
+      <parameters>--context yarpYolo --from rgbedSensor.ini --rgbed_remote /yarpYoloDepthNws/RGBED</parameters>
+      <node>console</node>
+      <dependencies>
+         <port timeout="120.0">/yarpYoloDepthNws/RGBED/rpc:i</port>
       </dependencies>
    </module>
 
@@ -66,14 +82,13 @@
    </module>
 
    <!--  TRACKING WITH POSITIONS, FROM THE RGBD CAMERA  -->
-   <!-- the RPC port of the server is opened after its model is loaded: the timeout covers the loading -->
    <module>
       <name>python3</name>
       <parameters>yarpSamurai.py --from yarpSamurai_positions_rgbd.ini</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpSamurai/</workdir>
       <node>console-samurai</node>
       <dependencies>
-         <port timeout="120.0">/yarpYoloDepthNws/RGBD/rpc:i</port>
+         <port timeout="150.0">/rgbedSensor/rpc:i</port>
       </dependencies>
    </module>
 
@@ -99,7 +114,7 @@
 
    <!--  CONNECTIONS  -->
    <connection>
-      <from>/yarpYoloDepthNws/RGBD/rgbImage:o</from>
+      <from>/rgbedSensor/rgbImage:o</from>
       <to>/yarpYolo/image:i</to>
       <protocol>fast_tcp</protocol>
    </connection>
