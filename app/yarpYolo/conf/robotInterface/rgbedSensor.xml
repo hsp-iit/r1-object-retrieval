@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  An RGB-ED sensor (RGB + Estimated Depth) as an RGBD camera: rgbedSensorDevice, client of a depth estimator that
+  serves RGBEDSensorRPC (default: yarpYolo with yarpYolo_depth_nws.ini), and an RGBDSensor_nws_yarp attached to it.
+  RGBDSensor_nwc_yarp clients connect to /rgbedSensor/rgbImage:o, /rgbedSensor/depthImage:o, /rgbedSensor/rpc:i.
+  Started by yarprobotinterface with rgbedSensor.ini of the context yarpYolo, which sets the prefixes of the ports.
+-->
+<!DOCTYPE robot PUBLIC "-//YARP//DTD yarprobotinterface 3.0//EN" "http://www.yarp.it/DTD/yarprobotinterfaceV3.0.dtd">
+<robot name="rgbedSensor" build="1" portprefix="" xmlns:xi="http://www.w3.org/2001/XInclude">
+    <devices>
+        <device name="rgbed" type="rgbedSensorDevice">
+            <!-- prefix of the ports of the estimator -->
+            <param extern-name="rgbed_remote" name="remote">/yarpYoloDepthNws/RGBED</param>
+            <param extern-name="rgbed_local" name="local">/rgbedSensor/estimator</param>
+            <param extern-name="rgbed_carrier" name="carrier">fast_tcp</param>
+        </device>
+
+        <device name="rgbedNws" type="RGBDSensor_nws_yarp">
+            <!-- prefix of the ports of the RGBD camera -->
+            <param extern-name="rgbd_name" name="name">/rgbedSensor</param>
+            <!-- faster than the estimator: each frame is published once, soon after it arrives -->
+            <param name="period">0.01</param>
+            <action phase="startup" level="5" type="attach">
+                <paramlist name="networks">
+                    <elem name="subdevice">rgbed</elem>
+                </paramlist>
+            </action>
+            <action phase="shutdown" level="5" type="detach" />
+        </device>
+    </devices>
+</robot>
