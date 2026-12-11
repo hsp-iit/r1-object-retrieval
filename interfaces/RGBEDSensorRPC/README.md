@@ -81,3 +81,8 @@ in the binary format of `yarp::os::idl::WireWriter` (all values little endian `i
   versions (`yarp::os::ApplicationNetworkProtocolVersion`).
 
 A malformed reply makes the C++ client wait forever instead of failing: test a new server with the generated client.
+
+In Python, [rgbed_server.py](../../modules/yarpYolo/imageModule/rgbed_server.py) implements all of this: an estimator
+creates an `RGBEDSensorServer` and calls `publish(rgb, depth, stamp)` for each frame.
+[rgbedFakeSource.py](../../modules/yarpYolo/rgbedFakeSource.py) is the smallest example: synthetic frames, without a
+camera or a model, also useful to test the clients.
