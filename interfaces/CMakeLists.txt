@@ -7,3 +7,4 @@
 
 add_subdirectory(r1OrchestratorRPC)
 add_subdirectory(yarpActionsPlayerRPC)
+add_subdirectory(RGBEDSensorRPC)
