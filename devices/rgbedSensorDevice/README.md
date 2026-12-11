@@ -78,5 +78,23 @@ A client then opens an `RGBDSensor_nwc_yarp` with `remoteImagePort /rgbedSensor/
 The device is found by YARP if `YARP_DATA_DIRS` contains `<build or install>/share/R1_OBJECT_RETRIEVAL` (check with
 `yarpdev --list | grep rgbed`).
 
+## Tests
+
+An end-to-end test runs the device, an `RGBDSensor_nws_yarp` and an `RGBDSensor_nwc_yarp` client against
+[rgbedFakeSource.py](../../modules/yarpYolo/rgbedFakeSource.py) and [scripted_source.py](tests/scripted_source.py), on a
+private YARP name server (the YARP network in use is not touched):
+
+```sh
+cmake -DBUILD_TESTING=ON .   # in the build directory
+make rgbedSensorDevice rgbedSensorDevice_e2e
+PYTHON=<python with the YARP bindings, numpy, OpenCV> ctest -R rgbedSensorDevice -V
+```
+
+It checks every `IRGBDSensor` method against the values of the fake source, that each depth image is paired with its
+RGB image (exactly on the device; through `RGBDSensor_nwc_yarp`, which reads the two streams independently, a few
+mismatches are allowed), and the status with the device started before the estimator, the estimator closed,
+restarted, paused and stalled. See [run_e2e.sh](tests/run_e2e.sh). On a failure, the logs of every process are kept
+in the directory it prints.
+
 **Note** (YARP 4.0): `RGBDSensor_nws_yarp` keeps the stamp of the last frame it published in a `static` variable, shared
 by all its instances in a process: run one per process, or the NWS drop each other's frames.
