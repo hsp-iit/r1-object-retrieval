@@ -1,15 +1,18 @@
 <application>
    <name>yarpYolo_webcam_rgbd</name>
-   <description>A USB webcam as an RGBD camera: yarpYolo depth estimation served as RGBDSensor_nws_yarp, used by a yarpYolo segmentation with positions through RGBDSensor_nwc_yarp</description>
+   <description>A USB webcam as an RGBD camera: yarpYolo depth estimation served as an RGB-ED sensor, presented as an RGBD camera by rgbedSensorDevice and RGBDSensor_nws_yarp, used by a yarpYolo segmentation with positions through RGBDSensor_nwc_yarp</description>
 
    <!--
       Pipeline, with a viewer at every step:
 
-        usbCamera ── /webcam ──► yarpYolo depth NWS (yarpYolo_depth_nws.ini)                    ── view: webcam
-                                   │  /yarpYoloDepthNws/image:o            colored depth         ── view: nws colored depth
-                                   │  /yarpYoloDepthNws/RGBD/rgbImage:o    RGBD server, RGB      ── view: nws rgb
-                                   │  /yarpYoloDepthNws/RGBD/depthImage:o  RGBD server, depth    ── view: nws depth
-                                   │  /yarpYoloDepthNws/RGBD/rpc:i         RGBD server, RPC
+        usbCamera ── /webcam ──► yarpYolo depth (yarpYolo_depth_nws.ini)                         ── view: webcam
+                                   │  /yarpYoloDepthNws/image:o              colored depth       ── view: nws colored depth
+                                   │  /yarpYoloDepthNws/RGBED/...            RGB-ED sensor (RGBEDSensorRPC)
+                                   ▼
+                                 rgbedSensorDevice + RGBDSensor_nws_yarp (yarprobotinterface, rgbedSensor.ini)
+                                   │  /rgbedSensor/rgbImage:o                RGBD camera, RGB    ── view: nws rgb
+                                   │  /rgbedSensor/depthImage:o              RGBD camera, depth  ── view: nws depth
+                                   │  /rgbedSensor/rpc:i                     RGBD camera, RPC
                                    ▼  (RGBDSensor_nwc_yarp, opened by the module)
                                  yarpYolo segmentation with positions (yarpYolo_segment_positions_rgbd.ini)
                                       /yarpYoloSegPos/orig_image:o   RGB received by the client      ── view: client rgb
@@ -19,7 +22,8 @@
 
       The modules connect to their inputs themselves (the depth module to /webcam, the segmentation to the RGBD
       server) when they start: the dependencies below make yarpmanager start each one only after its input exists.
-      Start the modules in order (webcam, depth NWS, segmentation), or all together and let the dependencies wait.
+      Start the modules in order (webcam, depth, yarprobotinterface, segmentation), or all together and let the
+      dependencies wait.
 
       Nodes: the python3 modules run on console-yolo, a yarprun started from the activated Python environment of
       yarpYolo (yarprun -\-server /console-yolo); everything else on console. The models (yolo26m-depth.pt,
@@ -28,7 +32,8 @@
       Intrinsics: usbCamera gives none unless they are passed to it (-\-focalLengthX ... -\-principalPointY), so the
       depth module uses [DEFAULT_RGB_INTRINSICS] of yarpYolo_depth_nws.ini, placeholder values: put the ones of your
       webcam there (or on the usbCamera command line) for metric positions. The segmentation gets them from the RGBD
-      server (yarp rpc /yarpYoloDepthNws/RGBD/rpc:i, then getRgbIntrinsicParamRPC, shows them).
+      camera (yarp rpc /rgbedSensor/rpc:i, then getRgbIntrinsicParamRPC, shows them; yarp rpc
+      /yarpYoloDepthNws/RGBED/rpc:i, then getRgbIntrinsics, shows the ones of the estimator).
 
       The depth images (ImageFloat, meters) are shown through the depthimage_to_rgb port monitor (0.2 to 10 m).
 
@@ -47,7 +52,7 @@
       <node>console</node>
    </module>
 
-   <!--  DEPTH ESTIMATION, SERVED AS AN RGBD CAMERA  -->
+   <!--  DEPTH ESTIMATION, SERVED AS AN RGB-ED SENSOR  -->
    <module>
       <name>python3</name>
       <parameters>yarpYolo.py --from yarpYolo_depth_nws.ini --half</parameters>
@@ -58,15 +63,26 @@
       </dependencies>
    </module>
 
+   <!--  THE RGBD CAMERA: rgbedSensorDevice + RGBDSensor_nws_yarp, client of the depth estimation  -->
+   <!-- started after the depth module (its RPC port is opened after its model is loaded: the timeout covers the
+        loading), so that the camera has the intrinsics as soon as its ports exist -->
+   <module>
+      <name>yarprobotinterface</name>
+      <parameters>--context yarpYolo --from rgbedSensor.ini --rgbed_remote /yarpYoloDepthNws/RGBED</parameters>
+      <node>console</node>
+      <dependencies>
+         <port timeout="120.0">/yarpYoloDepthNws/RGBED/rpc:i</port>
+      </dependencies>
+   </module>
+
    <!--  SEGMENTATION WITH POSITIONS, FROM THE RGBD CAMERA  -->
-   <!-- the RPC port of the server is opened after its model is loaded: the timeout covers the loading -->
    <module>
       <name>python3</name>
       <parameters>yarpYolo.py --from yarpYolo_segment_positions_rgbd.ini --half</parameters>
       <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
       <node>console-yolo</node>
       <dependencies>
-         <port timeout="120.0">/yarpYoloDepthNws/RGBD/rpc:i</port>
+         <port timeout="150.0">/rgbedSensor/rpc:i</port>
       </dependencies>
    </module>
 
@@ -121,19 +137,19 @@
       <protocol>fast_tcp</protocol>
    </connection>
 
-   <!-- depth NWS -->
+   <!-- depth estimation and RGBD camera -->
    <connection>
       <from>/yarpYoloDepthNws/image:o</from>
       <to>/view/rgbd/nwsColorDepth:i</to>
       <protocol>fast_tcp</protocol>
    </connection>
    <connection>
-      <from>/yarpYoloDepthNws/RGBD/rgbImage:o</from>
+      <from>/rgbedSensor/rgbImage:o</from>
       <to>/view/rgbd/nwsRgb:i</to>
       <protocol>fast_tcp</protocol>
    </connection>
    <connection>
-      <from>/yarpYoloDepthNws/RGBD/depthImage:o</from>
+      <from>/rgbedSensor/depthImage:o</from>
       <to>/view/rgbd/nwsDepth:i</to>
       <protocol>fast_tcp+recv.portmonitor+type.dll+file.depthimage_to_rgb</protocol>
    </connection>

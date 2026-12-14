@@ -31,7 +31,14 @@ add_install_rpath_support(BIN_DIRS "${CMAKE_INSTALL_FULL_BINDIR}"
                           INSTALL_NAME_DIR "${CMAKE_INSTALL_FULL_LIBDIR}"
                           USE_LINK_PATH)
 
+# Tests (ctest): off by default
+option(BUILD_TESTING "Build the tests" OFF)
+if(BUILD_TESTING)
+  enable_testing()
+endif()
+
 # Everything is configured now, we can start adding source code
 add_subdirectory(app)
 add_subdirectory(modules)
 add_subdirectory(interfaces)
+add_subdirectory(devices)

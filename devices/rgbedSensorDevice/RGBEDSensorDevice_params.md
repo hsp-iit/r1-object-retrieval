@@ -1,0 +1,6 @@
+ * |      |  remote          | string |  -     |  -                  | Yes | prefix of the ports of the estimator (the RGBEDSensorRPC server): <remote>/rgbImage:o, <remote>/depthImage:o, <remote>/rpc:i | e.g. /yarpYoloDepth/RGBED |
+ * |      |  local           | string |  -     |  /rgbedSensorDevice | No  | prefix of the local ports: <local>/rgbImage:i, <local>/depthImage:i, <local>/rpc:o | must be unique in the YARP network |
+ * |      |  carrier         | string |  -     |  fast_tcp           | No  | carrier of the connections of the image streams | e.g. fast_tcp, shmem (same machine), mjpeg (RGB only) |
+ * |      |  frame_timeout   | double |  s     |  1.0                | No  | without a new frame for this time, the status is RGBD_SENSOR_TIMEOUT (RGBD_SENSOR_OK_STANDBY if the estimator is paused) | |
+ * |      |  rpc_timeout     | double |  s     |  5.0                | No  | timeout of an RPC command to the estimator | |
+ * |      |  check_period    | double |  s     |  0.5                | No  | period of the checks of the connection: (re)connection to the estimator, status, metadata | the device can be opened before the estimator: it connects when the estimator is available |
