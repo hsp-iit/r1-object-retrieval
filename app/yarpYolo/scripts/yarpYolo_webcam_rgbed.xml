@@ -1,0 +1,153 @@
+<application>
+   <name>yarpYolo_webcam_rgbed</name>
+   <description>Test of rgbedSensorDevice with a USB webcam: yarpYolo depth estimation served as an RGB-ED sensor, presented as an RGBD camera by rgbedSensorDevice and RGBDSensor_nws_yarp</description>
+
+   <!--
+      Pipeline, with a viewer at every step:
+
+        usbCamera ── /webcam ──► yarpYolo depth (yarpYolo_depth_nws.ini)                         ── view: webcam
+                                   │  /yarpYoloDepthNws/image:o              colored depth       ── view: colored depth
+                                   │  /yarpYoloDepthNws/RGBED/rgbImage:o     estimator, RGB      ── view: estimator rgb
+                                   │  /yarpYoloDepthNws/RGBED/depthImage:o   estimator, depth    ── view: estimator depth
+                                   │  /yarpYoloDepthNws/RGBED/rpc:i          estimator, RGBEDSensorRPC
+                                   ▼
+                                 rgbedSensorDevice + RGBDSensor_nws_yarp (yarprobotinterface, rgbedSensor.ini)
+                                      /rgbedSensor/rgbImage:o                RGBD camera, RGB    ── view: camera rgb
+                                      /rgbedSensor/depthImage:o              RGBD camera, depth  ── view: camera depth
+                                      /rgbedSensor/rpc:i                     RGBD camera, RGBDSensorMsgs
+
+      The camera views must show the same images as the estimator views: the device forwards each pair of images.
+
+      Start the modules in order (webcam, depth, yarprobotinterface), or all together and let the dependencies wait:
+      the depth module opens its RGB-ED ports after its model is loaded, and the yarprobotinterface is started after
+      them, so that the RGBD camera has the intrinsics as soon as its ports exist. The device also connects by itself
+      if the depth module is started (or restarted) later.
+
+      Nodes: yarpYolo.py runs on console-yolo, a yarprun started from the activated Python environment of yarpYolo
+      (yarprun -\-server /console-yolo); everything else on console. The model (yolo26m-depth.pt) is found in the
+      context yolo (see modules/yarpYolo/README.MD); the device needs YARP_DATA_DIRS with
+      <build or install>/share/R1_OBJECT_RETRIEVAL (yarpdev -\-list | grep rgbed).
+
+      Intrinsics: usbCamera gives none unless they are passed to it (-\-focalLengthX ... -\-principalPointY), so the
+      depth module uses [DEFAULT_RGB_INTRINSICS] of yarpYolo_depth_nws.ini, placeholder values: put the ones of your
+      webcam there (or on the usbCamera command line).
+
+      The depth images (ImageFloat, meters) are shown through the depthimage_to_rgb port monitor (0.2 to 10 m).
+
+      Checks:
+         yarp rpc /rgbedSensor/rpc:i                     the RGBD camera, as a client sees it: getSensorStatusRPC
+                                                         (2 OK_IN_USE), getRgbIntrinsicParamRPC, getRgbResolutionRPC,
+                                                         getRgbFOVRPC, getExtrinsicParamRPC, getCameraDescriptionRPC
+         yarp rpc /yarpYoloDepthNws/RGBED/rpc:i          the estimator: getInfo, getRgbIntrinsics, getExtrinsics
+         yarp rpc /yarpYoloDepthNws/command/rpc          pause: the camera status becomes 1 (OK_STANDBY) after 1 s;
+                                                         resume: 2 again; depth_at 320 240 5, depth_scale, ...
+         yarp read ... /rgbedSensor/depthImage:o envelope   the stamps of the camera: the ones of the webcam
+         kill and restart the depth module: the camera status is 0 (NOT_READY) meanwhile, then the device reconnects
+   -->
+
+   <!--  WEBCAM  -->
+   <!-- usbCamera (V4L2): -\-d is the video device of the webcam (ls -l /dev/v4l/by-id lists them by name);
+        pixelType 6449010 is VOCAB_PIXEL_RGB -->
+   <module>
+      <name>yarpdev</name>
+      <parameters>--device deviceBundler --wrapper_device frameGrabber_nws_yarp --attached_device usbCamera --d /dev/video4 --width 640 --height 480 --framerate 30 --pixelType 6449010 --name /webcam</parameters>
+      <node>console</node>
+   </module>
+
+   <!--  DEPTH ESTIMATION, SERVED AS AN RGB-ED SENSOR  -->
+   <module>
+      <name>python3</name>
+      <parameters>yarpYolo.py --from yarpYolo_depth_nws.ini --half</parameters>
+      <workdir>$ENV{ROBOT_CODE}/r1-object-retrieval/modules/yarpYolo/</workdir>
+      <node>console-yolo</node>
+      <dependencies>
+         <port timeout="30.0">/webcam</port>
+      </dependencies>
+   </module>
+
+   <!--  THE RGBD CAMERA: rgbedSensorDevice + RGBDSensor_nws_yarp, client of the depth estimation  -->
+   <!-- the timeout covers the loading of the model -->
+   <module>
+      <name>yarprobotinterface</name>
+      <parameters>--context yarpYolo --from rgbedSensor.ini --rgbed_remote /yarpYoloDepthNws/RGBED</parameters>
+      <node>console</node>
+      <dependencies>
+         <port timeout="120.0">/yarpYoloDepthNws/RGBED/rpc:i</port>
+      </dependencies>
+   </module>
+
+   <!--  VIEWERS  -->
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbed/webcam:i --title webcam --x 0 --y 0</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbed/coloredDepth:i --title colored_depth --x 0 --y 540</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbed/estimatorRgb:i --title estimator_rgb --x 660 --y 0</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbed/estimatorDepth:i --title estimator_depth --x 660 --y 540</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbed/cameraRgb:i --title camera_rgb --x 1320 --y 0</parameters>
+      <node>console</node>
+   </module>
+
+   <module>
+      <name>yarpview</name>
+      <parameters>--name /view/rgbed/cameraDepth:i --title camera_depth --x 1320 --y 540</parameters>
+      <node>console</node>
+   </module>
+
+   <!--  CONNECTIONS (the inputs of the modules are connected by the modules themselves)  -->
+   <!-- webcam -->
+   <connection>
+      <from>/webcam</from>
+      <to>/view/rgbed/webcam:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+
+   <!-- depth estimation -->
+   <connection>
+      <from>/yarpYoloDepthNws/image:o</from>
+      <to>/view/rgbed/coloredDepth:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloDepthNws/RGBED/rgbImage:o</from>
+      <to>/view/rgbed/estimatorRgb:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/yarpYoloDepthNws/RGBED/depthImage:o</from>
+      <to>/view/rgbed/estimatorDepth:i</to>
+      <protocol>fast_tcp+recv.portmonitor+type.dll+file.depthimage_to_rgb</protocol>
+   </connection>
+
+   <!-- RGBD camera (rgbedSensorDevice + RGBDSensor_nws_yarp) -->
+   <connection>
+      <from>/rgbedSensor/rgbImage:o</from>
+      <to>/view/rgbed/cameraRgb:i</to>
+      <protocol>fast_tcp</protocol>
+   </connection>
+   <connection>
+      <from>/rgbedSensor/depthImage:o</from>
+      <to>/view/rgbed/cameraDepth:i</to>
+      <protocol>fast_tcp+recv.portmonitor+type.dll+file.depthimage_to_rgb</protocol>
+   </connection>
+
+</application>
