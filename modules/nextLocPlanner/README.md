@@ -13,7 +13,7 @@ Possible RPC commands:
 - `find <locationName>` : checks if a location is in the list of the available ones
 - `remove <locationName>` : removes the defined location by any list
 - `add <locationName>` : adds a previously defined location in the unchecked list
-- `add <locationName> <x,y,th coordinates>` : adds a new location in the unchecked list
+- `add <locationName> <x> <y> <th>` : adds a new location in the unchecked list
 - `list` : lists all the locations and their status
 - `list2` : lists all the locations divided by their status
 - `close` : closes the nextLocationPlanner module

@@ -16,6 +16,18 @@ Example:        `tv (-4.0 -1.0 0.9)`
 These coordinates define a point in space to which the robot approaches keeping a safe distance (editable in the .ini file).
 Once approached to the object, the robot searches for the object again and returns its pixel coordinates in an output port.
 
+Sending `stop` to the input port stops the robot; `resume` resumes the approach.
+
+The ports (default names, editable in the .ini file):
+- `/approachObject/input_coords:i` (`input_port`): the input described above
+- `/approachObject/output_coords:o` (`output_coordinates_port`): the pixel coordinates of the object, once approached
+- `/approachObject/object_finder/rpc` (`object_finder_rpc_port`): to the command port of the object detection module
+- `/approachObject/object_finder_result:i` (`object_finder_result_port`): the detections of the object detection module
+- `/approachObject/gaze_target:o` (`gaze_target_port`): to the target port of the cer-gaze-controller
+
+The module also opens a navigation client, a frame transform client and an RGBD camera client
+(`RGBDSensor_nwc_yarp`), configured by the `NAVIGATION_CLIENT`, `TRANSFORM_CLIENT` and `RGBD_SENSOR_CLIENT` groups.
+
 You should use this module:
 - using as input what is returned by the positive outcome port of the r1Obr-orchestrator module
 - connecting the output to the cer handPointing module

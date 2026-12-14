@@ -294,6 +294,16 @@ commands of the interface (`getInfo`, `getRgbIntrinsics`, ...), and
   - `is <something>`: returns if "something" is among the `top_k` most likely classes of the next processed image,
     with probability >= `min_confidence`
 
+## Applications
+The yarpmanager applications in [app/yarpYolo/scripts](../../app/yarpYolo/scripts), with a USB webcam:
+- [yarpYolo_webcam.xml](../../app/yarpYolo/scripts/yarpYolo_webcam.xml): the tasks on the images of the webcam;
+- [yarpYolo_webcam_rgbed.xml](../../app/yarpYolo/scripts/yarpYolo_webcam_rgbed.xml): the depth estimation served as
+  an RGB-ED sensor and presented as an RGBD camera by rgbedSensorDevice (see
+  [Depth estimation served as an RGBD camera](#depth-estimation-served-as-an-rgbd-camera-depth-and-rgbed_sensor)),
+  with viewers on the streams of the estimator and of the camera, and the checks to do in its comments;
+- [yarpYolo_webcam_rgbd.xml](../../app/yarpYolo/scripts/yarpYolo_webcam_rgbd.xml): the same RGBD camera, used by a
+  segmentation with positions through an `RGBDSensor_nwc_yarp` client.
+
 ## Code structure
 `yarpYolo.py` loads the model and runs the module class of its task (`model.task`), from the
 [yarpyolo](yarpyolo) package:
