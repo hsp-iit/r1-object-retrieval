@@ -1,6 +1,6 @@
 <application>
    <name>yarpSamurai_clickToTrack_webcam_rgbd</name>
-   <description>Click on an object detected by yarpYolo to track it with yarpSamurai, with its position in the camera frame (USB webcam as an RGBD camera)</description>
+   <description>Click on an object detected by yarpYolo to track it with yarpSamurai, with its position in the camera frame (USB webcam as an RGBD camera: yarpYolo depth estimation served as an RGB-ED sensor, through rgbedSensorDevice and RGBDSensor_nws_yarp)</description>
 
    <!--
       Pipeline:

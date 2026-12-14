@@ -105,7 +105,8 @@ an RGBD camera through `[RGBD_SENSOR_NWC]` (it gives both), or the input image a
 with `[RGB_INTRINSICS]`. [yarpSamurai_positions_rgbd.ini](../../app/yarpSamurai/conf/yarpSamurai_positions_rgbd.ini)
 is a configuration with an RGBD camera, used by the application
 [yarpSamurai_clickToTrack_webcam_rgbd.xml](../../app/yarpSamurai/scripts/yarpSamurai_clickToTrack_webcam_rgbd.xml)
-(a webcam as an RGBD camera, with the depth estimation of yarpYolo, and the selection of the object with a click).
+(a webcam as an RGBD camera, with the depth estimation of yarpYolo served as an RGB-ED sensor and presented as an RGBD
+camera by [rgbedSensorDevice](../../devices/rgbedSensorDevice/README.md), and the selection of the object with a click).
 
 - port `/yarpSamurai/positions:o` (parameter `positions_port`): `(<label> <conf> <X> <Y> <Z>)`, the position of the
   object in the optical frame of the camera (X right, Y down, Z forward), in the unit of the depth images; only
